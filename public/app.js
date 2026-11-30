@@ -231,9 +231,15 @@ function loadPrefs() {
     sessionStorage.removeItem('rss.prefs.keep');
   } catch { /* не критично */ }
   // Размеры шрифта храним в виде «13px»: старые настройки держали число.
-  state.prefs.fontTree = fontPx(state.prefs.fontTree, '13px');
-  state.prefs.fontArticle = fontPx(state.prefs.fontArticle, '14.5px');
-  state.prefs.fontExcerpt = fontPx(state.prefs.fontExcerpt, '14.5px');
+  const fontsBefore = `${state.prefs.fontTree}|${state.prefs.fontArticle}|${state.prefs.fontExcerpt}`;
+  state.prefs.fontTree = snapFontSize(state.prefs.fontTree, FONT_TREE_SIZES, '13px');
+  state.prefs.fontArticle = snapFontSize(state.prefs.fontArticle, FONT_TEXT_SIZES, '14.5px');
+  state.prefs.fontExcerpt = snapFontSize(state.prefs.fontExcerpt, FONT_TEXT_SIZES, '14.5px');
+  // Приведённое значение сразу записываем: иначе в localStorage остаётся старое
+  // дробное «13.5px», и каждый запуск снова его пересчитывает.
+  if (`${state.prefs.fontTree}|${state.prefs.fontArticle}|${state.prefs.fontExcerpt}` !== fontsBefore) {
+    localStorage.setItem(PREF_KEY, JSON.stringify(state.prefs));
+  }
   // Раньше у краткого вида была своя сетка размеров (11.5/12.5/16/19.5). Если в
   // настройках сохранено такое значение, оно и рисовалось — при том что в списке
   // показывался ближайший новый пункт. Переводим старые значения в новые.
@@ -260,6 +266,26 @@ function loadPrefs() {
   watchMobileFonts();
 }
 
+// Допустимые размеры шрифта — ровно те, что перечислены в окне настроек.
+// Нужны, чтобы сохранённое значение не расходилось со списком: раньше в данных
+// могло остаться «13.5px» из старой версии, в списке показывался ближайший пункт
+// (13), а текст рисовался на 13.5px.
+const FONT_TREE_SIZES = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+const FONT_TEXT_SIZES = [10, 11, 12, 13, 14, 14.5, 15, 16, 17, 18, 19, 20, 22, 24];
+
+/** Приводит размер шрифта к ближайшему допустимому и возвращает «NNpx». */
+function snapFontSize(value, allowed, fallback) {
+  const size = parseFloat(fontPx(value, fallback));
+  if (!Number.isFinite(size)) return fallback;
+  let best = allowed[allowed.length - 1];
+  let bestDelta = Infinity;
+  for (const candidate of allowed) {
+    const delta = Math.abs(candidate - size);
+    if (delta < bestDelta) { bestDelta = delta; best = candidate; }
+  }
+  return `${best}px`;
+}
+
 /** Размер шрифта в виде «13px»: принимает и число, и строку, и «13 px». */
 function fontPx(value, fallback) {
   const num = parseFloat(String(value ?? '').replace(',', '.').replace(/[^0-9.]/g, ''));
@@ -277,6 +303,7 @@ function setFontSelect(select, value) {
     if (delta < bestDelta) { bestDelta = delta; best = option; }
   }
   if (best) select.value = best.value;
+  return best ? best.value : '';
 }
 
 /** Шрифты и плотность — переменными CSS, чтобы применялись мгновенно. */
