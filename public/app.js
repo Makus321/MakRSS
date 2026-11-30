@@ -1713,7 +1713,8 @@ function trackCommentsProgress() {
 
 // Именно capture: список статей прокручивается внутри #list, а такие события
 // до window не всплывают — раньше обработчик не срабатывал вовсе.
-document.addEventListener('scroll', trackCommentsProgress, { capture: true, passive: true });
+// Один слушатель: список — единственный прокручиваемый контейнер, второй
+// (на document с capture) вызывал ту же проверку дважды на каждое движение.
 document.getElementById('list')?.addEventListener('scroll', trackCommentsProgress, { passive: true });
 
 // Счётчики комментариев: показываем цифру до нажатия, чтобы было видно, есть ли смысл открывать.
@@ -2429,10 +2430,12 @@ function updateFooterStats() {
     : '';
   const versionTitle = esc('Клиент ' + APP_VERSION + ', стили ' + styleVersion + ', версия разбора ' + parseVersion
     + (serverBuildText ? ', сервер обновлён ' + serverBuildText : ''));
-  const trafficTitle = esc('Трафик ленты' + (traffic.label ? ` «${traffic.label}»` : '') + ': '
+  // Без esc(): icon() сам экранирует title, и двойное экранирование показывало
+  // в подсказке «&amp;» вместо «&».
+  const trafficTitle = 'Трафик ленты' + (traffic.label ? ` «${traffic.label}»` : '') + ': '
     + sizeLabel(traffic.total) + ' (данные ' + sizeLabel(traffic.list)
     + ', тексты ' + sizeLabel(traffic.bodies)
-    + ', картинки ' + sizeLabel(traffic.images) + ')');
+    + ', картинки ' + sizeLabel(traffic.images) + ')';
   label.innerHTML = `<span title="${versionTitle}">` + APP_VERSION + '.' + styleVersion + '.' + parseVersion + '</span>'
     + ' · ' + icon('⇣', trafficTitle) + ' ' + sizeLabel(traffic.total)
     + ' · ' + icon('⇅', 'Отметок в очереди на отправку') + ' ' + pendingCount
@@ -5247,8 +5250,6 @@ function setupMobile() {
     sessionStorage.removeItem('rss.reloaded');
     location.reload();
   };
-  // Кнопка в меню убрана, обработчик оставлен на случай возврата.
-  $('#menu-update')?.addEventListener('click', () => { closeHeadMenu(); hardReload(); });
   $('#sidebar-update')?.addEventListener('click', hardReload);
 
   $('#menu-view-mode')?.addEventListener('change', (event) => {
@@ -5355,8 +5356,6 @@ function setupPwa() {
   const versionLabel = 'Версия ' + APP_VERSION + ' · обновляется автоматически';
   const versionEl = $('#splash-version');
   if (versionEl) versionEl.textContent = versionLabel;
-  const settingsVersion = $('#settings-version');
-  if (settingsVersion) settingsVersion.textContent = versionLabel;
   const sidebarVersion = $('#sidebar-version');
   if (sidebarVersion) {
     // Показываем заодно версии стилей и кэша: по ним видно, обновилось ли приложение.
@@ -5380,8 +5379,12 @@ function setupPwa() {
     // перезагружаем страницу один раз — иначе в установленном приложении
     // остаётся старая копия и «ничего не меняется».
     navigator.serviceWorker.addEventListener('message', (event) => {
-      if (event.data && event.data.type === 'reload' && sessionStorage.getItem('rss.reloaded') !== '1') {
-        sessionStorage.setItem('rss.reloaded', '1');
+      if (event.data && event.data.type === 'reload') {
+        // Храним версию оболочки, а не «1»: иначе после первого обновления
+        // страница больше никогда не перезагружалась на новую сборку.
+        const version = String(event.data.version ?? '');
+        if (!version || sessionStorage.getItem('rss.reloaded') === version) return;
+        sessionStorage.setItem('rss.reloaded', version);
         location.reload();
       }
     });

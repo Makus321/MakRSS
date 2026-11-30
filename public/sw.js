@@ -8,7 +8,7 @@
 //  3) картинки и видео — тоже в кэш, чтобы прочитанное открывалось без сети;
 //  4) всё остальное (вход, админка, Fever, действия) — только через сеть.
 
-const CACHE = 'rss-shell-v415';   // 195: оболочка перезабирается — иначе старый app.js живёт в кэше
+const CACHE = 'rss-shell-v416';   // 195: оболочка перезабирается — иначе старый app.js живёт в кэше
 // Кэш данных убран: «прогрев» статей никто не запрашивал, а кэш с
 // авторизованными данными оставался на диске после выхода.
 const MEDIA_CACHE = 'rss-media-v151';
@@ -19,6 +19,7 @@ const SHELL = [
   '/manifest.webmanifest',
   '/icon-192.png',
   '/icon-512.png',
+  '/icon-maskable-512.png',
   '/apple-touch-icon.png',
   '/fonts/ptsansnarrow-400-cyrillic.woff2',
   '/fonts/ptsansnarrow-400-latin.woff2',
@@ -27,7 +28,12 @@ const SHELL = [
   // Их сохраняет shellFirst() уже с версией в адресе.
 ];
 
+// Первая установка (до неё не было активного воркера) не должна перезагружать
+// открытую страницу: перезагрузка нужна только при обновлении оболочки.
+let isUpdate = false;
+
 self.addEventListener('install', (event) => {
+  isUpdate = Boolean(self.registration?.active);
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE)
@@ -42,9 +48,11 @@ self.addEventListener('activate', (event) => {
     const names = await caches.keys();
     await Promise.all(names.filter((name) => !keep.has(name)).map((name) => caches.delete(name)));
     await self.clients.claim();
-    // Сообщаем открытым страницам: оболочка обновилась, можно перезагрузиться.
+    // Сообщаем открытым страницам только при обновлении: на первой установке
+    // перезагружать нечего.
+    if (!isUpdate) return;
     const clients = await self.clients.matchAll({ type: 'window' });
-    for (const client of clients) client.postMessage({ type: 'reload' });
+    for (const client of clients) client.postMessage({ type: 'reload', version: CACHE });
   })());
 });
 
@@ -52,7 +60,6 @@ self.addEventListener('activate', (event) => {
   // возвращалась старая копия, и в ленте оставались карточки удалённых статей.
   // Тела статей кэшируем по-прежнему — иначе не работает чтение офлайн.
 const isFavicon = (path) => path === '/api/favicon';   // 404 значка запоминаем, чтобы не спрашивать снова
-const isVideo = (path) => path === '/api/video';
 // Видео НЕ кэшируем: браузер запрашивает файл частями (Range), а cacheFirst
 // отдавал целую копию из кэша — из-за этого плеер не начинал воспроизведение.
 const isMedia = (path) => path === '/api/img' || path === '/api/thumb';
@@ -111,27 +118,20 @@ async function cacheFirst(request, cacheName) {
   const cached = await cache.match(request);
   if (cached) return cached;
   const fresh = await fetch(request);
-  if (fresh && fresh.ok) cache.put(request, fresh.clone()).catch(() => {});
+  if (fresh && fresh.ok) {
+    cache.put(request, fresh.clone()).then(() => trimMedia(cache)).catch(() => {});
+  }
   return fresh;
 }
 
-/** Сразу из кэша (если есть), параллельно обновляем копию. */
-async function staleWhileRevalidate(request, cacheName) {
-  const cache = await caches.open(cacheName);
-  const cached = await cache.match(request);
-  const network = fetch(request)
-    .then((fresh) => {
-      if (fresh && fresh.ok) cache.put(request, fresh.clone()).catch(() => {});
-      return fresh;
-    })
-    .catch(() => null);
-  if (cached) {
-    network.catch(() => {});
-    return cached;
-  }
-  const fresh = await network;
-  if (fresh) return fresh;
-  throw new Error('нет сети и кэша');
+// Предел медиа-кэша: картинки неделями не вытеснялись и занимали сотни мегабайт.
+const MEDIA_LIMIT = 400;
+
+/** Оставляет в медиа-кэше не больше MEDIA_LIMIT записей (старые — первыми). */
+async function trimMedia(cache) {
+  const keys = await cache.keys();
+  if (keys.length <= MEDIA_LIMIT) return;
+  for (const key of keys.slice(0, keys.length - MEDIA_LIMIT)) await cache.delete(key);
 }
 
 self.addEventListener('fetch', (event) => {
@@ -150,7 +150,6 @@ self.addEventListener('fetch', (event) => {
   // Остальные /api/ идут в сеть напрямую: у них своя логика обновления.
   if (/^\/api\//.test(url.pathname) && !isMedia(url.pathname)) return;
 
-  if (isVideo(url.pathname)) return;   // видео — только сеть, без кэша
   if (isMedia(url.pathname)) {
     event.respondWith(cacheFirst(request, MEDIA_CACHE).catch(() => Response.error()));
     return;
