@@ -2847,6 +2847,23 @@ async function ensureBodiesNeeded(force = false) {
       state.bodies.set(id, { content: '', fullHtml: '', loaded: tries >= 3 });
     }
     renderListSoon();
+    // Раскрытые карточки, у которых текста нет в хранилище, докачиваем сами:
+    // в режиме «полностью» они раскрыты сразу, и раньше человек видел пустую
+    // статью и должен был нажимать «Докачать текст». По три за проход — чтобы
+    // не выкачивать весь экран разом.
+    if (state.prefs.fetchFull !== false && !state.scrolling) {
+      const missing = items
+        .filter((item) => isExpanded(item) && item.link && !item.hasFull)
+        .filter((item) => {
+          const body = state.bodies.get(item.id);
+          return !body?.tried && !body?.fullHtml && !body?.content;
+        })
+        .slice(0, 3);
+      for (const item of missing) {
+        if (state.scrolling) break;
+        await fetchFull(item.id, true);
+      }
+    }
   } catch (err) {
     // Не ругаемся вслух: текст — не критичная часть, а тост только мешает.
     console.warn('не удалось загрузить текст статей:', err?.message ?? err);
@@ -2897,7 +2914,9 @@ async function fetchFull(id, silent = false) {
     if (!res.ok) toast(`Не получилось получить текст: ${res.error ?? 'сайт не отдал статью'}`, true);
     else if (!silent) toast('Полный текст докачан');
   } catch (err) {
-    state.bodies.set(id, { ...previous, note: `Не удалось докачать: ${err.message}`, loaded: true });
+    // tried: true — чтобы автодокачка не повторяла один и тот же неудачный запрос
+    // на каждой перерисовке; повтор будет по кнопке «Докачать текст».
+    state.bodies.set(id, { ...previous, note: `Не удалось докачать: ${err.message}`, loaded: true, tried: true });
     if (!patchCard(id)) renderList();   // только эта карточка, без прыжка
     toast(err.message, true);
   }
