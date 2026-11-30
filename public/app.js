@@ -1946,7 +1946,6 @@ function articleHtml(item) {
           ${item.author && item.author !== item.feedTitle ? `<span>${esc(item.author)}</span>` : ''}
           ${downloaded ? '<span class="flag">скачан</span>' : ''}
           ${heldNote}
-          ${item.read ? '<span class="flag read-mark">✓ прочитано</span>' : ''}
           ${Number.isFinite(item.readers) ? `<span class="flag" title="Сколько раз статью прочитали на Хабре">👁 ${shortNumber(item.readers)}</span>` : ''}
           ${item.comments
             ? (Number.isFinite(item.commentsCount)
@@ -3174,18 +3173,8 @@ function updateRowReadMark(id, read) {
   if (!row) return;
   row.classList.toggle('read', read);
   row.classList.toggle('unread', !read);
-  // Мигания при отметке нет: статья просто становится прочитанной.
-  const meta = row.querySelector('.a-meta');
-  if (!meta) return;
-  const chip = meta.querySelector('.read-mark');
-  if (read && !chip) {
-    const span = document.createElement('span');
-    span.className = 'flag read-mark';
-    span.textContent = '✓ прочитано';
-    meta.appendChild(span);
-  } else if (!read && chip) {
-    chip.remove();
-  }
+  // Никаких других пометок: прочитанность видна только по иконке на кнопке
+  // «Прочитано/непрочитано», карточка остаётся того же вида.
 }
 
 /**
