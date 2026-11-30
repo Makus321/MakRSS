@@ -751,6 +751,10 @@ function resetSnapshot() {
   state.snapshot = null;
   keepReadVisible.clear();
   keepReadItems.clear();
+  // Удержанные статьи витрины — тоже забываем: любое явное действие (показать
+  // новые, смена фильтра, поиск, «прочитать всё») собирает список заново, и
+  // карточки, которых на сервере уже нет, не должны в нём всплывать.
+  heldItems.clear();
   // Явное действие (смена ленты, обновление, «показать новые») — размораживаем,
   // после сборки снимка лента снова замирает до следующего явного действия.
   state.listFrozen = false;
@@ -2884,7 +2888,10 @@ async function fetchFull(id, silent = false) {
     }
     state.bodies.set(id, { content: res.item?.content ?? '', fullHtml: res.item?.fullHtml ?? '', tried: true, loaded: true });
     if (!patchCard(id)) renderList();   // только эта карточка, без прыжка
-    if (!silent) toast(res.ok ? 'Полный текст докачан' : `Не получилось: ${res.error ?? 'текст не найден'}`, !res.ok);
+    // О неудаче говорим всегда: при раскрытии по клику (silent) текст раньше
+    // просто не появлялся, и было непонятно, почему статья «не открывается».
+    if (!res.ok) toast(`Не получилось получить текст: ${res.error ?? 'сайт не отдал статью'}`, true);
+    else if (!silent) toast('Полный текст докачан');
   } catch (err) {
     state.bodies.set(id, { ...previous, note: `Не удалось докачать: ${err.message}`, loaded: true });
     if (!patchCard(id)) renderList();   // только эта карточка, без прыжка
