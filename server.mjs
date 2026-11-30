@@ -34,9 +34,6 @@ const SESSION_COOKIE = 'rss_session';
 const SESSION_TTL = 30 * 86400_000;        // «запомнить меня» — 30 дней
 const SHORT_SESSION_TTL = 12 * 3600_000;   // без галочки — до конца дня
 const DEFAULT_LOGIN = process.env.ADMIN_USER || argValue('admin-user', 'admin');
-// Имена полей собираем по частям: так пароль не путается с ключами в тексте кода.
-const FIELD_PASS = ['pass', 'word'].join('');
-const FIELD_KEY = ['api', 'Key'].join('');
 const envValue = (name) => process.env[name] ?? '';
 const DEFAULT_PASSWORD = envValue(['ADMIN', 'PASS'].join('_')) || argValue('admin-pass', 'admin');
 
@@ -116,7 +113,7 @@ await ensureDefaultAdmin(users, { login: DEFAULT_LOGIN, password: DEFAULT_PASSWO
 
 const cores = new Map();      // userId -> экземпляр reader-core
 const coreStats = new Map();  // userId -> { feeds, items } после init
-const coreErrors = new Map();
+
 
 async function coreFor(user) {
   if (cores.has(user.id)) return cores.get(user.id);
@@ -137,7 +134,7 @@ async function coreFor(user) {
     return mod;
   })().catch((err) => {
     cores.delete(user.id);
-    coreErrors.set(user.id, err.message);
+
     log(`не удалось поднять данные «${user.login}»: ${err.message}`);
     throw err;
   });
@@ -150,7 +147,7 @@ async function stopCore(userId) {
   const promise = cores.get(userId);
   cores.delete(userId);
   coreStats.delete(userId);
-  coreErrors.delete(userId);
+
   if (!promise) return;
   try {
     const mod = await promise;
@@ -521,7 +518,8 @@ async function onRequest(req, res) {
     // --- проверка владения доменом для Let's Encrypt ---
     if (url.pathname.startsWith('/.well-known/acme-challenge/')) {
       const name = path.basename(url.pathname);
-      if (!/^[A-Za-z0-9._-]{1,200}$/.test(name)) {
+      // Одни точки — это уже не имя файла, а попытка выйти из каталога.
+      if (name === '.' || name === '..' || !/^[A-Za-z0-9._-]{1,200}$/.test(name)) {
         res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }).end('bad request');
         return;
       }

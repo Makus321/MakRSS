@@ -1979,7 +1979,7 @@ async function serveFavicon(req, res, url) {
   const feed = feedById(url.searchParams.get('f') ?? '');
   if (!feed) { res.writeHead(404).end('нет такой подписки'); return; }
   const icon = await faviconFor(feed);
-  if (icon.status !== 'ok') { res.writeHead(404, { 'cache-control': 'public, max-age=3600' }).end('иконки нет'); return; }
+  if (icon.status !== 'ok') { res.writeHead(404, { 'cache-control': 'private, max-age=3600' }).end('иконки нет'); return; }
   try {
     const data = await readFile(icon.file);
     // Значки бывают по 100–300 КБ (логотипы сайтов). Список подписок от этого
@@ -2955,35 +2955,8 @@ async function api(req, res, url) {
   const route = `${req.method} ${url.pathname}`;
 
   // ---------------------------------------------------- вход и настройки
-  if (route === 'GET /api/session') {
-    const authed = isAuthenticated(req, url);
-    const view = settingsView(req);
-    return json(res, 200, {
-      ok: true,
-      authRequired: authEnabled(),
-      authenticated: authed,
-      envAuth: envAuth(),
-      user: authed ? (view.user || 'без пароля') : null,
-      fever: authed ? view.fever : null,
-    });
-  }
-
-  if (route === 'POST /api/login') {
-    if (!authEnabled()) return json(res, 400, { ok: false, error: 'вход не настроен: задайте логин и пароль в настройках' });
-    const body = await readJson(req);
-    const user = String(body.user ?? '').trim();
-    const password = String(body.password ?? '');
-    if (!checkPassword(user, password)) return json(res, 401, { ok: false, error: 'неверный логин или пароль' });
-    const ttl = body.remember ? SESSION_TTL : SHORT_SESSION_TTL;
-    res.setHeader('set-cookie', cookieHeader(SESSION_COOKIE, issueSession(sessionSecret(), user, ttl), { maxAge: ttl }));
-    return json(res, 200, { ok: true, user, authenticated: true });
-  }
-
-  if (route === 'POST /api/logout') {
-    res.setHeader('set-cookie', cookieHeader(SESSION_COOKIE, '', { maxAge: 0 }));
-    return json(res, 200, { ok: true });
-  }
-
+  // Вход, выход и сессию ведёт контроллер (users.json): копии этих маршрутов
+  // здесь были недостижимы и только путали при чтении кода.
   if (route === 'GET /api/settings') return json(res, 200, { ok: true, settings: settingsView(req) });
 
   if (route === 'POST /api/settings') {

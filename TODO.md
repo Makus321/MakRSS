@@ -481,9 +481,11 @@
   - **Сделано (2026-11-27):** для WebP каждая ветка (VP8X/VP8/VP8L) проверяет длину буфера до чтения; маркеры JPEG без длины (RST0–RST7, TEM, SOI, EOI) больше не сдвигают разбор на «длину». Тесты: короткие буферы дают `null`, а не исключение; корректные WebP и JPEG с RST0 читаются.
 
 
-- [ ] **P3.2. `lib/habr-now.mjs`: неверный порядок очистки устаревшего кэша и fallback**
+- [x] **P3.2. `lib/habr-now.mjs`: неверный порядок очистки устаревшего кэша и fallback**
   - **Где:** `lib/habr-now.mjs:160-175`
   - **Исправление:** Сбрасывать устаревший кэш (`KEEP_STALE_MS`) **до** ветки fallback `if (!state.items.length)`.
+  - **Сделано (2026-11-30):** устаревший кэш (`KEEP_STALE_MS`) сбрасывается **до** выбора запасного источника: раньше fallback «оживлял» список недельной давности, и проверка свежести после него не срабатывала. Заодно `fetchJson` закрывает ненужное тело ответа (304 и ошибки) — соединение не висит до таймаута.
+
 
 - [x] **P3.3. `lib/xml.mjs`: потеря пробельных узлов, закрытие void-тегов (`<br></br>`) и `DOCTYPE` с `[...]`**
   - **Где:** `lib/xml.mjs:64, 69, 89-93, 159-162`
@@ -493,6 +495,8 @@
 
 - [ ] **P3.4. Мелкие утечки ресурсов и недочёты в `lib/*`**
   - **Где:** `lib/traffic.mjs:21-24` (удалять `.tmp` в `catch`), `lib/net-guard.mjs:117-122` и `lib/habr-now.mjs:117-118` (вызывать `response.body?.cancel()` и чистить `Authorization`/`Cookie` при смене origin), `lib/telegram.mjs:227-255, 321` (валидировать токен, не светить его в ошибках, брать `post.text` без HTML-сущностей), `lib/auth.mjs:45` (проверять `parts.length === 2`), `lib/comments.mjs:480-497` (мёртвая ветка `mobile-review.com`), `lib/readability.mjs:175` (квадратичный regex).
+  - **Частично сделано (2026-11-30):** `traffic.mjs` удаляет неудачный `.tmp`; `net-guard` закрывает тело редиректа и не переносит `Authorization`/`Cookie` на другой хост; `habr-now` закрывает ненужное тело; `auth.readSession` требует ровно две части токена; недостижимая ветка WordPress для mobile-review удалена. Осталось: валидация токена и `post.text` в `lib/telegram.mjs`, «квадратичный» regex в `readability.mjs`.
+
 
 - [ ] **P3.5. Доступность (a11y) в `public/index.html` и `public/admin.html`**
   - **Где:** `public/index.html:26-27, 76, 105, 114-212, 524-589`, `public/admin.html:69, 86, 105, 121`, `public/app.js:1828-1831`
@@ -502,9 +506,11 @@
   - **Где:** `public/style.css:1132`, `public/app.js:1632-1633, 2309, 2319, 5064, 5171, 5195-5200`, `public/sw.js:15-27, 67-70, 118-134, 152`
   - **Исправление:** Удалить мёртвые `#settings-version` и `#menu-update`; убрать двойное экранирование `trafficTitle` (строка 2319); оставить один `scroll`-слушатель `trackCommentsProgress` (на `#list`); удалить `staleWhileRevalidate` и недостижимый `isVideo` в `sw.js`; добавить `/icon-maskable-512.png` в `SHELL`; ограничить размер `MEDIA_CACHE`; сбрасывать `rss.reloaded` и не перезагружать страницу при самой первой установке SW.
 
-- [ ] **P3.7. Мёртвый код и мелкие недочёты в `server.mjs` и `reader-core.mjs`**
+- [x] **P3.7. Мёртвый код и мелкие недочёты в `server.mjs` и `reader-core.mjs`**
   - **Где:** `server.mjs:37-38, 111, 479`, `reader-core.mjs:70-75, 1932, 2849-2876, 2917-2946, 2958-2961`
   - **Исправление:** Удалить дублирующие маршруты авторизации в `reader-core.mjs`, неиспользуемые переменные (`FIELD_PASS`, `FIELD_KEY`, `coreErrors`, `startedAt`/`values`/`filled`); поменять `public` на `private` в `serveFavicon:1932`; запретить `.`/`..` в ACME-имени.
+  - **Сделано (2026-11-30):** удалены недостижимые маршруты ядра (`GET /api/session`, `POST /api/login`, `POST /api/logout`, `POST /api/settings/credentials`) — их ведёт контроллер; убраны неиспользуемые `FIELD_PASS`/`FIELD_KEY` и карта `coreErrors` (её никто не читал); 404 иконки отдаётся с `cache-control: private`; ACME-имя не может быть `.` или `..`. Проверено: `/api/session` → 200 JSON, вход с неверным паролем → 401, выход → 200, смена пароля с неверным текущим → 403, `/api/data` и `/admin` → 200.
+
 
 - [ ] **P3.8. Утилиты `tools/*` и кодировка `start.cmd`**
   - **Где:** `tools/fix-encoding.mjs:26-28`, `tools/measure-article.mjs:6-8, 68`, `tools/cdp-traffic.mjs:5, 17-20`, `tools/bump-version.mjs`, `start.cmd`
