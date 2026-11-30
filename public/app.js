@@ -820,7 +820,10 @@ function itemsOfView() {
     const shown = new Set(list.map((item) => item.id));
     for (const [id, item] of heldItems) {
       if (shown.has(id) || item.feedId !== state.view.id) continue;
-      list.push(item);
+      // held: true — сервер уже убрал статью из витрины, и текста для неё нет.
+      // Показываем карточку (чтобы список не прыгал), но помечаем: раскрыть её
+      // нельзя, и «Загрузка текста…» не должно висеть вечно.
+      list.push({ ...item, held: true });
     }
     list.sort((a, b) => (Date.parse(b.date ?? 0) || 0) - (Date.parse(a.date ?? 0) || 0));
   }
@@ -1911,6 +1914,10 @@ function articleHtml(item) {
   // has-title: у карточки есть заголовок. По нему в кратком виде решается,
   // нужен ли отступ справа под плавающие кнопки.
   const hasTitle = Boolean(String(item.title ?? '').trim());
+  // Статья ушла из витрины, пока читали: карточка остаётся, но текст недоступен.
+  const heldNote = item.held
+    ? '<span class="flag held-mark" title="Статья ушла из витрины Хабра — текст уже недоступен, в списке осталась до перезагрузки">ушла из витрины</span>'
+    : '';
   return `<article class="article ${item.read ? 'read' : 'unread'} ${mode}${hasTitle ? ' has-title' : ''}${hasThumb ? ' has-thumb' : ''}${expanded ? ' expanded' : ''}${item.id === state.selectedId ? ' selected' : ''}" style="--read-width:${width}%;--excerpt-lines:${lines}" data-item="${esc(item.id)}">
     <div class="a-rail">
       <div class="a-actions">
@@ -1929,6 +1936,7 @@ function articleHtml(item) {
           <span data-time="${esc(item.date ?? '')}">${esc(timeAgo(item.date))}</span>
           ${item.author && item.author !== item.feedTitle ? `<span>${esc(item.author)}</span>` : ''}
           ${downloaded ? '<span class="flag">скачан</span>' : ''}
+          ${heldNote}
           ${item.read ? '<span class="flag read-mark">✓ прочитано</span>' : ''}
           ${Number.isFinite(item.readers) ? `<span class="flag" title="Сколько раз статью прочитали на Хабре">👁 ${shortNumber(item.readers)}</span>` : ''}
           ${item.comments
@@ -2886,8 +2894,18 @@ async function fetchFull(id, silent = false) {
 
 /** Раскрыть статью: если текста нет — докачать по клику. */
 async function expandItem(id) {
-  const item = state.data.items.find((i) => i.id === id);
+  // Ищем и среди статей витрины, которые сервер уже заменил: иначе клик по
+  // такой карточке молча ничего не делал.
+  const item = state.data.items.find((i) => i.id === id) ?? heldItems.get(id);
   if (!item) return;
+  // heldItems хранит исходный объект без пометки, поэтому проверяем ещё и сам факт,
+  // что статья есть только в «удержанных»: такие сервер уже не знает.
+  const isHeld = Boolean(item.held) || (heldItems.has(id) && !state.data.items.some((i) => i.id === id));
+  if (isHeld && !state.bodies.get(id)?.fullHtml && !state.bodies.get(id)?.content) {
+    // Текста нет и взять его негде: сервер статью уже удалил из витрины.
+    toast('Эта статья уже ушла из витрины — текст недоступен');
+    return;
+  }
   state.selectedId = id;
   // Ранее раскрытые статьи не закрываем: их сворачивание сдвигало список
   // и место, куда вы только что нажали, уезжало вверх.
@@ -5451,7 +5469,7 @@ async function start() {
   hideLoader();                           // данные пришли — снимаем затемнение
 }
 
-if (DEBUG) window.__rssDebug = { state, itemsOfView, visibleItems, renderList, renderToolbar, renderSidebar, updateFooterStats, ensureBodiesNeeded, expandItem, loadData, rememberData, render, viewKey, markCommentsSeen, commentHighlightHold, bodyHtml, sanitize, imageSrc, setupEmbeds, safeHttpUrl };
+if (DEBUG) window.__rssDebug = { state, heldItems, itemsOfView, visibleItems, renderList, renderToolbar, renderSidebar, updateFooterStats, ensureBodiesNeeded, expandItem, loadData, rememberData, render, viewKey, markCommentsSeen, commentHighlightHold, bodyHtml, sanitize, imageSrc, setupEmbeds, safeHttpUrl };
 
 start();
 let pollTimer = null;              // таймер опроса сервера (перепланируется сам)
