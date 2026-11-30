@@ -51,7 +51,7 @@ import { safeFetch, SsrfError, finalUrlOf } from './lib/net-guard.mjs';
 import { safeImageType, safeVideoType, NOSNIFF } from './lib/media-types.mjs';
 import { handleFever } from './lib/fever.mjs';
 import { commentsProviderFor } from './lib/comments.mjs';
-import { fetchMostReading, isMostReadingFresh, mergeMostReading } from './lib/habr-now.mjs';
+import { fetchMostReading, isMostReadingFresh, mergeMostReading, refreshTtlMs } from './lib/habr-now.mjs';
 import { linkKey, itemsWithLinks } from './lib/read-link.mjs';
 import {
   hashPassword, verifyPassword, feverApiKey, newSecret, safeEqual,
@@ -1592,16 +1592,21 @@ let habrNowBusy = false;
 // Первое обновление после старта не считаем «новыми статьями»: сравнивать не с чем —
 // в памяти ещё нет списка, который видел человек.
 let habrNowFirstLoad = true;
+/** Период обновления витрины — как у лент (настройка «Обновлять ленты»). */
+function habrNowTtlMs() {
+  return refreshTtlMs(Number(settings().refreshMinutes) || REFRESH_MINUTES);
+}
+
 async function refreshHabrNow({ force = false } = {}) {
   if (!hasHabrFeed()) {
     if (db.items[HABR_NOW_ID]) { delete db.items[HABR_NOW_ID]; invalidateItemIndex(); }
     return;
   }
   if (habrNowBusy) return;
-  if (!force && isMostReadingFresh() && (db.items[HABR_NOW_ID] ?? []).length) return;
+  if (!force && isMostReadingFresh(habrNowTtlMs()) && (db.items[HABR_NOW_ID] ?? []).length) return;
   habrNowBusy = true;
   try {
-    const result = await fetchMostReading({ force });
+    const result = await fetchMostReading({ force, ttlMs: habrNowTtlMs() });
     const fresh = (result.items ?? []).filter((item) => item?.id && item?.link);
     if (!fresh.length) return;                      // Хабр не ответил — оставляем прошлый список
     const known = new Set((db.items[HABR_NOW_ID] ?? []).map((item) => item.id));
@@ -1743,7 +1748,7 @@ function buildPayload() {
   // «Читают сейчас»: виртуальная лента + её статьи. Обновление запускаем здесь,
   // не дожидаясь ответа: первый запрос вернёт список как есть, а когда Хабр
   // ответит, ревизия изменится и клиент перезаберёт данные.
-  if (hasHabrFeed() && !isMostReadingFresh()) refreshHabrNow().catch(() => {});
+  if (hasHabrFeed() && !isMostReadingFresh(habrNowTtlMs())) refreshHabrNow().catch(() => {});
   const virtualFeed = habrNowFeedView();
   if (virtualFeed) {
     for (const item of db.items[HABR_NOW_ID] ?? []) items.push(payloadItem(virtualFeed, item));

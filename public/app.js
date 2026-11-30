@@ -1049,7 +1049,12 @@ function renderToolbar() {
   const totalShown = allViewItems.length;
   const pendingNew = pendingNewCount();
   // «Читают сейчас» живёт своей жизнью: показываем, что список живой и когда ждать обновления.
-  const virtualNote = virtualFeedView() ? ` · список обновляется каждые 10 минут` + (unreadShown ? '' : ', всё прочитано') : '';
+  // Период берём из настроек: раньше в подписи всегда было «10 минут», даже если
+  // в настройках стояло 5 или 30.
+  const period = Math.max(5, Math.round(Number(state.settings?.refreshMinutes) || 5));
+  const virtualNote = virtualFeedView()
+    ? ` · список обновляется каждые ${period} ${plural(period, 'минуту', 'минуты', 'минут')}` + (unreadShown ? '' : ', всё прочитано')
+    : '';
   const listNote = pendingNew > 0
     ? ` · новых: ${pendingNew} — нажмите «Показать»`
     : '';
