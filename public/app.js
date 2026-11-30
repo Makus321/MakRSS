@@ -4540,15 +4540,25 @@ $('#save-credentials').addEventListener('click', async () => {
   } catch (err) { toast(err.message, true); }
 });
 $('#logout-btn').addEventListener('click', async () => {
-  if (!(await askConfirm('Выход', 'Выйти из аккаунта?'))) return;
+  // Окно настроек закрываем ДО вопроса: иначе подтверждение открывалось под ним,
+  // и его не было видно, пока настройки не закроешь.
+  closeSettings();
+  const confirmed = await askConfirm('Выход', 'Выйти из аккаунта?');
+  if (!confirmed) {
+    await openSettings();   // передумал — возвращаем настройки
+    return;
+  }
   await api('/api/logout', {}).catch(() => {});
   // После выхода на диске не должно оставаться ни статей, ни картинок, ни
   // отложенных отметок: иначе следующий вход показывал бы чужой кэш.
+  // Настройки интерфейса (вид, строки, ширина, шрифт, свёрнутые папки) при этом
+  // сохраняем: они не секрет и не привязаны к аккаунту. Раньше чистились все
+  // ключи rss.*, и после выхода человек получал настройки по умолчанию.
   try {
     for (const name of await caches.keys()) await caches.delete(name);
-    for (const key of Object.keys(localStorage)) if (key.startsWith('rss.')) localStorage.removeItem(key);
+    localStorage.removeItem(PENDING_READ_KEY);
     sessionStorage.clear();
-  } catch { /* приватный режим — кэшей может не быть */ }
+  } catch { /* приватный режим — кэшей может быть */ }
   location.reload();
 });
 $('#queue-start').addEventListener('click', async () => {
