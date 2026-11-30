@@ -796,7 +796,7 @@ body.dragging .tree-tail { display: flex; }
 .modal-box.small { width: min(380px, 100%); margin-top: 8vh; }
 /* Шапка окна остаётся на месте при прокрутке: в настройках список длинный,
    и кнопка «Закрыть» раньше уезжала вверх вместе с содержимым. */
-.modal-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--line);
+.modal-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; row-gap: 2px; padding: 14px 16px; border-bottom: 1px solid var(--line);
   /* Фон шапки отличается от тела окна, иначе при прокрутке она сливается
      с содержимым и «теряется». */
   position: sticky; top: 0; z-index: var(--z-sticky);      /* выше содержимого окна */
@@ -805,7 +805,10 @@ body.dragging .tree-tail { display: flex; }
   box-shadow: 0 6px 10px -8px rgba(0, 0, 0, .55); }
 /* Заголовок не должен перехватывать клики: раньше центр кнопки «Закрыть»
    оказывался под ним, и нажатие не срабатывало. */
-.modal-head h3 { margin: 0; font-size: var(--fs-16); pointer-events: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Заголовок переносится по словам, а не обрезается: в нём плашка с логином,
+   которую раньше «съедало» overflow: hidden на узком окне. */
+.modal-head h3 { margin: 0; font-size: var(--fs-16); pointer-events: none; min-width: 0; overflow: visible; white-space: normal; }
+.modal-head .head-actions { grid-column: 2; grid-row: 1; }
 .modal-head > .btn { position: relative; z-index: 2; flex: 0 0 auto; }
 
 /* Кнопка «Закрыть» в шапке окна: своя рамка и фон, чтобы её было видно на фоне шапки. */
@@ -1496,5 +1499,6 @@ body.lightbox-open { overflow: hidden; }
 }
 #prompt-modal #prompt-input:focus { border-color: var(--accent); }
 
-/* Время сборки сервера в шапке настроек: мелкая служебная строка. */
-.settings-build { font-size: var(--fs-11); margin: 2px 0 8px; }
+/* Время сборки сервера в шапке настроек: мелкая служебная строка.
+   Отдельная строка сетки на всю ширину, чтобы её не сжимало кнопками. */
+.settings-build { grid-column: 1 / -1; grid-row: 2; font-size: var(--fs-11); margin: 0; }

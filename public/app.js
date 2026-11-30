@@ -1027,7 +1027,8 @@ function renderToolbar() {
   // В шапке показываем ТЕ ЖЕ числа, что в дереве (их считает сервер): иначе
   // получалось «в дереве 5, в ленте 4» из-за того, что список приходит порциями.
   const curFeed = state.view.type === 'feed' ? viewFeed() : null;
-  const viewItems = itemsOfView().filter((item) => !unreadModeFor() || !item.read);
+  const allViewItems = itemsOfView();
+  const viewItems = allViewItems.filter((item) => !unreadModeFor() || !item.read);
   const items = viewItems;
   // Числа в шапке совпадают с деревом (там серверные счётчики), а про новые статьи,
   // которые ещё ждут кнопку «Показать», говорит отдельная приписка.
@@ -1035,7 +1036,10 @@ function renderToolbar() {
   // а карточек 1 — серверный счётчик считался по своей копии базы.
   const unreadShown = viewItems.filter((i) => !i.read).length;
   const unread = unreadShown;
-  const totalShown = unreadModeFor() ? unreadShown : viewItems.length;
+  // Первое число — сколько статей в разделе всего: ровно столько будет видно,
+  // если переключить режим на «Все». Раньше в режиме «только непрочитанные»
+  // сюда подставлялось число непрочитанных, и оба числа совпадали.
+  const totalShown = allViewItems.length;
   const pendingNew = pendingNewCount();
   // «Читают сейчас» живёт своей жизнью: показываем, что список живой и когда ждать обновления.
   const virtualNote = virtualFeedView() ? ` · список обновляется каждые 10 минут` + (unreadShown ? '' : ', всё прочитано') : '';
