@@ -330,13 +330,15 @@ function applyVisualPrefs() {
   const mobile = isTouchDevice();
   // На сенсорном экране те же ступени читаются мельче, поэтому прибавляем шаг
   // к выбранному значению (пользователь видит в списке реальные пиксели).
-  const bigger = (value, fallback, extra = 3.5) => {
+  const bigger = (value, fallback, extra = 3.5, allowed = FONT_TEXT_SIZES) => {
     const size = parseFloat(fontPx(value, fallback)) || 14.5;
     if (!mobile) return `${size}px`;
-    return `${Math.round((size + extra) * 10) / 10}px`;
+    // Надбавку тоже приводим к пунктам списка: иначе на телефоне рисовалось
+    // 13.5 px при списке без дробных значений (12 + 1.5).
+    return snapFontSize(`${size + extra}px`, allowed, `${size}px`);
   };
   // Остальной интерфейс подстраивается под размер шрифта дерева (13px — обычный).
-  const treeSize = parseFloat(bigger(state.prefs.fontTree, '13px', 1.5)) || 13;
+  const treeSize = parseFloat(bigger(state.prefs.fontTree, '13px', 1.5, FONT_TREE_SIZES)) || 13;
   // Интерфейс (кнопки, подписи, окна) растёт умеренно: иначе на телефоне поля
   // и подписи выглядят разного размера. Крупный текст статьи задаётся отдельно.
   // Масштаб интерфейса — отдельная настройка, а не производная от размера дерева.
@@ -344,9 +346,9 @@ function applyVisualPrefs() {
   // ко всем вариантам выбора, чтобы привычные ступени сохранились.
   const uiScale = Math.max(0.85, Math.min(1.6, (Number(state.prefs.uiScale) || 1) * 1.08));
   document.documentElement.style.setProperty('--ui-scale', String(uiScale));
-  root.style.setProperty('--font-tree', bigger(state.prefs.fontTree, '13px', 1.5));
-  root.style.setProperty('--font-article', bigger(state.prefs.fontArticle, '14.5px'));
-  root.style.setProperty('--font-excerpt', bigger(state.prefs.fontExcerpt, '14.5px'));
+  root.style.setProperty('--font-tree', bigger(state.prefs.fontTree, '13px', 1.5, FONT_TREE_SIZES));
+  root.style.setProperty('--font-article', bigger(state.prefs.fontArticle, '14.5px', 3.5, FONT_TEXT_SIZES));
+  root.style.setProperty('--font-excerpt', bigger(state.prefs.fontExcerpt, '14.5px', 3.5, FONT_TEXT_SIZES));
   $('#list').classList.toggle('comfortable', state.prefs.density === 'comfortable');
   // «Невидимые рамки» — минималистичный вид: у карточек и панелей рамок нет,
   // остаётся только подсветка активной статьи.
