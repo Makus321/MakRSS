@@ -1502,3 +1502,13 @@ body.lightbox-open { overflow: hidden; }
 /* Время сборки сервера в шапке настроек: мелкая служебная строка.
    Отдельная строка сетки на всю ширину, чтобы её не сжимало кнопками. */
 .settings-build { grid-column: 1 / -1; grid-row: 2; font-size: var(--fs-11); margin: 0; }
+/* Узкое окно и телефон: кнопки уходят на свою строку, а название и плашка
+   с логином остаются в первой — иначе логин переносился под заголовок. */
+@media (max-width: 720px) {
+  .modal-head {
+    /* шапка: кнопки на своей строке */
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .modal-head .head-actions { grid-column: 1; grid-row: 3; justify-content: flex-end; margin-top: 6px; }
+  .who-badge { white-space: nowrap; }
+}
