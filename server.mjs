@@ -7,6 +7,7 @@
 
 import { isCrossSiteRequest } from './lib/csrf.mjs';
 import { redirectHost } from './lib/redirect-host.mjs';
+import { clientIpFrom } from './lib/client-ip.mjs';
 import { createServer } from 'node:http';
 import { trackTraffic } from './lib/traffic.mjs';
 import { createServer as createHttpsServer } from 'node:https';
@@ -270,11 +271,28 @@ function currentUser(req, url) {
   // Логин и пароль может разделять не только первый «:» — пароль бывает с двоеточием.
   const basic = parseBasicAuth(req.headers.authorization);
   if (basic) {
-    const user = users.byLogin(basic.login);
-    if (user && users.verify(user, basic.password)) return user;
+    // Basic проверяется на каждом запросе, и раньше лимита входа здесь не было:
+    // пароль можно было перебирать этим путём, минуя счётчик /api/login.
+    // Плюс ограничиваем число одновременных проверок: scrypt синхронный и жрёт CPU.
+    const ip = clientIp(req);
+    if (loginBlocked(ip) || basicChecksInFlight >= BASIC_CHECKS_LIMIT) return null;
+    basicChecksInFlight += 1;
+    try {
+      const user = users.byLogin(basic.login);
+      if (user && users.verify(user, basic.password)) {
+        loginSucceeded(ip);
+        return user;
+      }
+      loginFailed(ip);
+    } finally {
+      basicChecksInFlight -= 1;
+    }
   }
+  // Ключ Fever передаётся прямо в адресе, поэтому он работает ТОЛЬКО на /fever/.
+  // Раньше он открывал любой /api/* (и даже /api/admin/*): ключ из настроек
+  // читалки давал полный доступ к API.
   const key = url?.searchParams?.get('api_key');
-  if (key) {
+  if (key && /^\/fever(\/|$)/.test(url?.pathname ?? '')) {
     const user = users.byApiKey(key);
     if (user) return user;
   }
@@ -842,14 +860,16 @@ const isTrustedProxy = (address) => TRUSTED_PROXIES.has(String(address ?? '').tr
  * подстановкой произвольного адреса в заголовок.
  */
 function clientIp(req) {
-  const socketAddress = req.socket?.remoteAddress ?? "unknown";
-  if (!isTrustedProxy(socketAddress)) return socketAddress;
-  const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
-  return forwarded || socketAddress;
+  return clientIpFrom(req.socket?.remoteAddress ?? 'unknown', req.headers['x-forwarded-for'], isTrustedProxy);
 }
 
 // Попытки входа: ip -> { count, until }. Держим в памяти, хранилище не нужно.
 const loginAttempts = new Map();   // ip -> { count, until }
+
+// Сколько проверок Basic может идти одновременно: scrypt синхронный, и без
+// предела десяток параллельных запросов подвешивал сервер.
+const BASIC_CHECKS_LIMIT = 2;
+let basicChecksInFlight = 0;
 
 const LOGIN_MAX_TRIES = 10;
 const LOGIN_WINDOW_MS = 60_000;

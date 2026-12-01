@@ -304,7 +304,9 @@ function isAuthenticated(req, url) {
   const header = req.headers.authorization ?? '';
   const basic = parseBasicAuth(header);
   if (basic && checkPassword(basic.login, basic.password)) return true;
-  if (checkApiKey(url?.searchParams?.get('api_key'))) return true;
+  // Ключ Fever в адресной строке здесь больше не принимаем: иначе ?api_key=
+  // открывал любой /api/* (раньше так и было). Ключ проверяет только Fever —
+  // см. authorizedKey в feverContext.
   return false;
 }
 
@@ -3114,36 +3116,7 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true, telegram, settings: settingsView(req), data: buildPayload() });
   }
 
-  if (route === 'POST /api/settings/credentials') {
-    const body = await readJson(req);
-    const s = settings();
-    if (authEnabled() && !isAuthenticated(req, url)) return json(res, 401, { ok: false, error: 'нужен вход под текущим паролем' });
-    if (body.clear) {
-      s.auth = null;
-      await store.saveStateNow();
-      res.setHeader('set-cookie', cookieHeader(SESSION_COOKIE, '', { maxAge: 0 }));
-      log('доступ: логин и пароль убраны — вход не требуется');
-      return json(res, 200, { ok: true, cleared: true, settings: settingsView(req) });
-    }
-    const user = String(body.user ?? '').trim();
-    const password = String(body.password ?? '');
-    if (!user || password.length < 4) return json(res, 400, { ok: false, error: 'нужны логин и пароль не короче 4 символов' });
-    if (!authEnabled() && !isLocalRequest(req)) {
-      return json(res, 403, { ok: false, error: 'первый пароль можно задать только с этой машины (localhost)' });
-    }
-    s.auth = {
-      user,
-      passHash: hashPassword(password),
-      apiKey: feverApiKey(user, password),
-      secret: s.auth?.secret ?? newSecret(),
-      updatedAt: new Date().toISOString(),
-    };
-    await store.saveStateNow();
-    const ttl = SESSION_TTL;
-    res.setHeader('set-cookie', cookieHeader(SESSION_COOKIE, issueSession(sessionSecret(), user, ttl), { maxAge: ttl }));
-    log(`доступ: задан логин «${user}» (веб-клиент и Fever API)`);
-    return json(res, 200, { ok: true, user, settings: settingsView(req) });
-  }
+
 
   if (route === 'GET /api/media') return serveMedia(req, res, url);
   if (route === 'GET /api/favicon') return serveFavicon(req, res, url);
