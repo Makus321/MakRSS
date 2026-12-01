@@ -1304,9 +1304,8 @@ function openEmbed(box) {
   frame.loading = 'lazy';
   frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
   frame.allowFullscreen = true;
-  // Плеер — чужая страница: пустой referrer, но БЕЗ sandbox. С песочницей
-  // YouTube и VK отказывались играть: «видео недоступно» при живом ролике.
-  frame.setAttribute('referrerpolicy', 'no-referrer');
+  // Ни sandbox, ни referrerpolicy: с песочницей YouTube/VK не играли, а без
+  // Referer YouTube отдаёт «Ошибка настройки видеоплеера. Ошибка 153».
   frame.className = 'embed-frame';
   box.replaceChildren(frame);
 }

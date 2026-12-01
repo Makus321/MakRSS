@@ -18,10 +18,10 @@ test('внутренние адреса ограничены известным�
   assert.ok(!app.includes("const internal = value.startsWith('/api/');"), 'вернулась проверка по префиксу /api/');
 });
 
-test('плеер открывается без referrer и без песочницы', () => {
-  // sandbox ломал воспроизведение: YouTube и VK отдавали «видео недоступно».
-  assert.ok(app.includes("frame.setAttribute('referrerpolicy', 'no-referrer')"), 'нет referrerpolicy');
+test('плеер открывается без песочницы и без referrerpolicy', () => {
+  // sandbox ломал воспроизведение, а без Referer YouTube отдаёт «Ошибка 153».
   assert.ok(!app.includes("frame.setAttribute('sandbox'"), 'sandbox вернулся и снова сломает плеер');
+  assert.ok(!app.includes("frame.setAttribute('referrerpolicy'"), 'referrerpolicy ломает YouTube (ошибка 153)');
 });
 
 test('данные плеера проверяются по схеме, хостинг — в setupEmbeds', () => {
