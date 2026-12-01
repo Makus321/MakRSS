@@ -50,3 +50,17 @@ test('state.json: нечитаемый файл не затирается, а с
     await rm(dir, { recursive: true, force: true });
   }
 });
+test('Store.close(): отложенная запись state.json попадает на диск', async () => {
+  // Раньше close() просто отменял таймер: отметки, сделанные за последние
+  // 400 мс перед остановкой, терялись при следующем запуске.
+  const { dir, store } = await makeStore();
+  try {
+    store.state.read = { 'item-42': Date.now() };
+    store.saveStateSoon();          // отложенная запись, таймер ещё не сработал
+    await store.close();
+    const saved = JSON.parse(await readFile(path.join(dir, 'state.json'), 'utf8'));
+    assert.ok(saved.read && saved.read['item-42'], 'отметка «прочитано» не сохранилась');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

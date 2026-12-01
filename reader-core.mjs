@@ -475,6 +475,10 @@ const toMeta = (item) => ({
   commentsSeenMaxId: Number.isFinite(item.commentsSeenMaxId) ? item.commentsSeenMaxId : null,
   commentsSeenCount: Number.isFinite(item.commentsSeenCount) ? item.commentsSeenCount : null,
   video: item.video ?? '',
+  // Поля постов Telegram: по ним serveMedia находит файл и сообщение. Без них
+  // копия статьи из другой ленты теряла картинку бота.
+  messageId: item.messageId ?? null,
+  imageFileId: item.imageFileId ?? null,
   // Длина текста, который дала сама лента: по ней решаем, нужна ли докачка.
   contentLength: typeof item.contentLength === 'number'
     ? item.contentLength
@@ -817,12 +821,14 @@ async function pruneFeed(feedId) {
 
 function pruneState() {
   const limit = 20000;
-  for (const map of [db.read, db.starred]) {
-    const keys = Object.keys(map);
-    if (keys.length <= limit) continue;
-    keys.sort((a, b) => (map[a] ?? 0) - (map[b] ?? 0));
-    for (const key of keys.slice(0, keys.length - limit)) delete map[key];
-  }
+  // Чистим только отметки «прочитано»: это кэш, он восстанавливается из лент.
+  // Избранное — выбор человека, и раньше оно тоже попадало под нож: при
+  // 20 001 отметке старые избранные статьи молча исчезали.
+  const map = db.read;
+  const keys = Object.keys(map);
+  if (keys.length <= limit) return;
+  keys.sort((a, b) => (map[a] ?? 0) - (map[b] ?? 0));
+  for (const key of keys.slice(0, keys.length - limit)) delete map[key];
 }
 
 // ---------------------------------------------------------- обновление лент
@@ -2587,12 +2593,18 @@ let webpSeq = 0;               // счётчик уникальных имён �
 // Десятки картинок в ленте порождали десятки процессов cwebp разом: держим
 // не больше двух одновременно и убиваем зависший процесс по таймауту.
 const CWEBP_LIMIT = 2;
+const CWEBP_QUEUE_LIMIT = 16;   // сколько задач ждут слот, остальные отдают оригинал
 const CWEBP_TIMEOUT_MS = 30_000;
 let cwebpRunning = 0;
 const cwebpQueue = [];
 
 async function runCwebp(args) {
-  if (cwebpRunning >= CWEBP_LIMIT) await new Promise((resolve) => cwebpQueue.push(resolve));
+  // Очередь ограничена: при сотне картинок разом она росла без предела, и
+  // каждая задача держала буфер в памяти. Не дождались слота — отдаём оригинал.
+  if (cwebpRunning >= CWEBP_LIMIT) {
+    if (cwebpQueue.length >= CWEBP_QUEUE_LIMIT) return 'failed';
+    await new Promise((resolve) => cwebpQueue.push(resolve));
+  }
   cwebpRunning += 1;
   try {
     return await new Promise((resolve) => {
@@ -2694,6 +2706,9 @@ async function pruneMediaCache() {
  */
 function usableImage(url) {
   const value = String(url ?? '').trim();
+  // Свои картинки (/api/media для постов бота) — такие же картинки, просто
+  // отдаются прокси. Раньше они отбрасывались, и пост оставался без превью.
+  if (/^\/api\/media\?/i.test(value)) return true;
   if (!/^https?:\/\//i.test(value)) return false;
   if (/habr\.com\/share\/|data:|\.svg($|\?)/i.test(value)) return false;
   return true;
