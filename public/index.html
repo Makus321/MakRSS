@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MAK RSS Reader</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23f97316'/><circle cx='10' cy='22' r='3' fill='white'/><path d='M7 14a11 11 0 0 1 11 11' stroke='white' stroke-width='3.4' fill='none' stroke-linecap='round'/><path d='M7 7a18 18 0 0 1 18 18' stroke='white' stroke-width='3.4' fill='none' stroke-linecap='round'/></svg>">
-<link rel="stylesheet" href="/style.css?v=313">
+<link rel="stylesheet" href="/style.css?v=314">
 <!-- Установка на домашний экран телефона (PWA) -->
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -461,6 +461,28 @@
             <option value="28">4 недели</option>
           </select>
         </label>
+<label class="row-line">Держать подсветку новых комментариев
+          <select id="set-comment-hold">
+            <option value="5">5 секунд</option>
+            <option value="10">10 секунд</option>
+            <option value="15">15 секунд</option>
+            <option value="20">20 секунд</option>
+            <option value="25">25 секунд</option>
+            <option value="30">30 секунд</option>
+            <option value="35">35 секунд</option>
+            <option value="40">40 секунд</option>
+            <option value="45">45 секунд</option>
+            <option value="50">50 секунд</option>
+            <option value="55">55 секунд</option>
+            <option value="60">60 секунд</option>
+            <option value="65">65 секунд</option>
+            <option value="70">70 секунд</option>
+            <option value="75">75 секунд</option>
+            <option value="80">80 секунд</option>
+            <option value="85">85 секунд</option>
+            <option value="90">90 секунд</option>
+          </select>
+        </label>
 <label class="row-line">По умолчанию показывать
           <select id="set-unread-default">
             <option value="unread">только непрочитанные</option>
@@ -602,6 +624,6 @@
 </div>
 
 <div class="toast" id="toast" hidden></div>
-<script src="/app.js?v=462" type="module"></script>
+<script src="/app.js?v=463" type="module"></script>
 </body>
 </html>

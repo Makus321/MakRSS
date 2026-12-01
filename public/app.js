@@ -1635,8 +1635,13 @@ function maxCommentId(nodes) {
 
 // Сколько держать подсветку «нового» после того, как комментарий попал на экран.
 // Раньше она снималась мгновенно (трекер прокрутки сразу отмечал прочитанным),
-// и было непонятно, что именно нового в статье.
-const COMMENT_HIGHLIGHT_HOLD_MS = 5000;
+// и было непонятно, что именно нового в статье. Значение берём из настроек
+// аккаунта (5…90 секунд), поэтому оно одинаково на всех устройствах.
+const commentHighlightHoldMs = () => {
+  const seconds = Number(state.settings?.commentNewSeconds);
+  const safe = Number.isFinite(seconds) ? Math.min(90, Math.max(5, Math.round(seconds))) : 5;
+  return safe * 1000;
+};
 const commentHighlightHold = new Map(); // `${articleId}:${commentId}` → до какого момента держим
 
 const commentHoldKey = (articleId, commentId) => `${articleId}:${commentId}`;
@@ -1652,12 +1657,13 @@ function dropCommentHighlight(articleId, commentId) {
   node.querySelector(':scope > .comment-head .comment-new-chip')?.remove();
 }
 
-/** Держит подсветку 5 секунд, потом плавно снимает. Повторный вызов не плодит таймеры. */
+/** Держит подсветку выбранное в настройках время, потом плавно снимает. */
 function holdCommentHighlight(articleId, commentId) {
   const key = commentHoldKey(articleId, commentId);
   if (commentHighlightHold.has(key)) return;
-  commentHighlightHold.set(key, Date.now() + COMMENT_HIGHLIGHT_HOLD_MS);
-  setTimeout(() => dropCommentHighlight(articleId, commentId), COMMENT_HIGHLIGHT_HOLD_MS);
+  const hold = commentHighlightHoldMs();
+  commentHighlightHold.set(key, Date.now() + hold);
+  setTimeout(() => dropCommentHighlight(articleId, commentId), hold);
 }
 
 /** Явная отметка «прочитано» снимает подсветку сразу — ждать пять секунд незачем. */
@@ -1672,7 +1678,7 @@ function clearCommentHolds(articleId) {
 /**
  * Отмечает комментарии прочитанными до maxId.
  * silent — без перерисовки списка (используется при прокрутке): подсветка снимается
- * не сразу, а через COMMENT_HIGHLIGHT_HOLD_MS, чтобы успеть увидеть, что было новым.
+ * не сразу, а через время из настроек, чтобы успеть увидеть, что было новым.
  */
 async function markCommentsSeen(id, maxId, options = {}) {
   const loaded = state.comments.get(id);
@@ -1705,7 +1711,7 @@ async function markCommentsSeen(id, maxId, options = {}) {
       for (const node of block.querySelectorAll('.comment.is-new')) {
         const num = Number(node.dataset.commentId);
         if (!Number.isFinite(num) || num > max) continue;
-        // Подсветку не снимаем сразу: держим COMMENT_HIGHLIGHT_HOLD_MS, чтобы было
+        // Подсветку не снимаем сразу: держим время из настроек, чтобы было
         // видно, какие комментарии новые. Отметка при этом уже сохранена.
         holdCommentHighlight(id, num);
       }
@@ -4410,6 +4416,9 @@ function fillSettingsForm() {
   setFontSelect($('#set-font-excerpt'), state.prefs.fontExcerpt);
   setSelectValue($('#set-read-mode'), readMode());
   setSelectValue($('#set-keep-days'), String(state.settings.keepReadDays ?? 14));
+  // Список идёт шагом 5 секунд: значение из настроек приводим к ближайшему пункту.
+  const holdSeconds = Math.min(90, Math.max(5, Math.round((Number(state.settings.commentNewSeconds) || 5) / 5) * 5));
+  setSelectValue($('#set-comment-hold'), String(holdSeconds));
   setSelectValue($('#set-unread-default'), unreadDefault() ? 'unread' : 'all');
   renderTreeFilter();
   setRefreshSelect(s.refreshMinutes ?? 5);
@@ -4594,6 +4603,15 @@ $('#set-keep-days').addEventListener('change', async (event) => {
     const payload = await api('/api/settings', { keepReadDays: days });
     if (payload?.settings) state.settings = payload.settings;
     toast(days === 7 ? 'Прочитанное хранится 1 неделю' : `Прочитанное хранится ${days / 7} нед.`);
+  } catch (err) { toast(err.message, true); }
+});
+
+$('#set-comment-hold').addEventListener('change', async (event) => {
+  const seconds = Math.min(90, Math.max(5, Math.round(Number(event.target.value) || 5)));
+  try {
+    const payload = await api('/api/settings', { commentNewSeconds: seconds });
+    if (payload?.settings) state.settings = payload.settings;
+    toast(`Подсветка новых комментариев: ${seconds} секунд`);
   } catch (err) { toast(err.message, true); }
 });
 
@@ -5557,7 +5575,7 @@ async function start() {
   hideLoader();                           // данные пришли — снимаем затемнение
 }
 
-if (DEBUG) window.__rssDebug = { state, heldItems, commentIndent, commentShift, itemsOfView, visibleItems, renderList, renderToolbar, renderSidebar, updateFooterStats, ensureBodiesNeeded, expandItem, loadData, rememberData, render, viewKey, markCommentsSeen, commentHighlightHold, bodyHtml, sanitize, imageSrc, setupEmbeds, safeHttpUrl };
+if (DEBUG) window.__rssDebug = { state, heldItems, commentIndent, commentShift, commentHighlightHoldMs, itemsOfView, visibleItems, renderList, renderToolbar, renderSidebar, updateFooterStats, ensureBodiesNeeded, expandItem, loadData, rememberData, render, viewKey, markCommentsSeen, commentHighlightHold, bodyHtml, sanitize, imageSrc, setupEmbeds, safeHttpUrl };
 
 start();
 let pollTimer = null;              // таймер опроса сервера (перепланируется сам)

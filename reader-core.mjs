@@ -254,6 +254,11 @@ const settings = () => {
     ? Math.max(MIN_REFRESH_MINUTES, Math.round(storedMinutes))
     : REFRESH_MINUTES;
   if (typeof s.fetchFull !== 'boolean') s.fetchFull = FETCH_FULL;
+  // Сколько секунд держать подсветку «новый» у комментариев: 5…90, по умолчанию 5.
+  const holdSeconds = Number(s.commentNewSeconds);
+  s.commentNewSeconds = Number.isFinite(holdSeconds)
+    ? Math.min(90, Math.max(5, Math.round(holdSeconds)))
+    : 5;
   return s;
 };
 
@@ -2133,6 +2138,8 @@ function settingsView(req) {
       configured: Boolean(envAuth() || s.auth?.apiKey),
     } : { path: '/fever/', configured: Boolean(envAuth() || s.auth?.apiKey) },
     fetchFull: fetchFullEnabled(),
+    // Подсветка новых комментариев: значение общее для аккаунта, не для устройства.
+    commentNewSeconds: Number(s.commentNewSeconds) || 5,
     // Режим работы «как клиент Fever»: список берём один раз за синхронизацию,
     // тексты храним на устройстве, отметки отправляем сразу.
     feverMode: Boolean(db.settings?.feverMode),
@@ -3025,6 +3032,11 @@ async function api(req, res, url) {
     if (body.keepReadDays !== undefined) {
       const days = Number(body.keepReadDays);
       if (KEEP_READ_DAYS_CHOICES.includes(days)) s.keepReadDays = days;
+    }
+    if (body.commentNewSeconds !== undefined) {
+      const seconds = Math.min(90, Math.max(5, Math.round(Number(body.commentNewSeconds)) || 5));
+      s.commentNewSeconds = seconds;
+      log(`подсветка новых комментариев: ${seconds} с`);
     }
     if (body.refreshMinutes !== undefined) {
       const minutes = Math.min(1440, Math.max(MIN_REFRESH_MINUTES, Number(body.refreshMinutes) || REFRESH_MINUTES));
