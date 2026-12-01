@@ -24,10 +24,14 @@ test('плеер открывается без referrer и без песочни
   assert.ok(!app.includes("frame.setAttribute('sandbox'"), 'sandbox вернулся и снова сломает плеер');
 });
 
-test('данные плеера проверяются по схеме и хостингу', () => {
+test('данные плеера проверяются по схеме, хостинг — в setupEmbeds', () => {
   const block = app.slice(app.indexOf("if (name === 'data-rss-embed')"), app.indexOf('if (!urlAttrs.includes'));
   assert.ok(block.includes('safeHttpUrl(value)'), 'адрес плеера не проверяется по схеме');
-  assert.ok(block.includes('PLAYER_HOSTS.test'), 'хостинг плеера не проверяется');
+  // Раньше здесь же проверялся PLAYER_HOSTS, и у статей mobile-review данные
+  // плеера вырезались целиком: кнопка была, а по клику ничего не происходило.
+  assert.ok(!block.includes('PLAYER_HOSTS.test'), 'хостинг снова проверяется в санитайзере — кнопка перестанет работать');
+  const setup = app.slice(app.indexOf('function setupEmbeds'));
+  assert.ok(setup.includes('PLAYER_HOSTS.test'), 'в setupEmbeds нет проверки хостинга');
 });
 
 test('класс плеера ставится после очистки разметки', () => {

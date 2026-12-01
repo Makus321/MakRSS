@@ -5893,9 +5893,11 @@ function sanitize(html, baseUrl, { slot = true } = {}) {
             : name === 'srcset' ? ['IMG', 'SOURCE'] : null;
       if (!urlAttrs) {
         if (name === 'data-rss-embed') {
-          // Плеер: только http(s) и только известный хостинг плееров.
-          const target = safeHttpUrl(value);
-          if (!target || !PLAYER_HOSTS.test(new URL(target).hostname)) el.removeAttribute(attr.name);
+          // Адрес плеера: обязателен http(s). Хостинг проверяет setupEmbeds():
+          // для незнакомого он покажет ссылку «Открыть на сайте». Раньше список
+          // хостов проверялся здесь, и у статей mobile-review данные плеера
+          // вырезались целиком — кнопка была, а по клику ничего не происходило.
+          if (!safeHttpUrl(value)) el.removeAttribute(attr.name);
           continue;
         }
         if (['title', 'alt', 'colspan', 'rowspan', 'datetime'].includes(name)) continue;
