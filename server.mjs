@@ -6,6 +6,7 @@
 // что общее: HTTP-порт, вход, список пользователей и админка /admin.
 
 import { isCrossSiteRequest } from './lib/csrf.mjs';
+import { redirectHost } from './lib/redirect-host.mjs';
 import { createServer } from 'node:http';
 import { trackTraffic } from './lib/traffic.mjs';
 import { createServer as createHttpsServer } from 'node:https';
@@ -540,12 +541,13 @@ async function onRequest(req, res) {
       // Host приходит от клиента: из него нельзя слепо строить адрес редиректа
       // (open redirect). Берём домен из PUBLIC_HOST, если он задан, иначе разбираем
       // Host как URL — так IPv6-адреса вроде [::1]:8787 не ломаются.
-      let hostname;
-      try {
-        const configured = String(process.env.PUBLIC_HOST ?? '').trim();
-        hostname = new URL(`https://${configured || host}`).hostname;
-      } catch {
-        res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }).end('bad host');
+      // Домен берём ТОЛЬКО из настройки: раньше при пустом PUBLIC_HOST адрес
+      // строился из клиентского Host, и запрос «Host: evil.com» получал
+      // кэшируемый 301 на чужой сайт (open redirect).
+      const hostname = redirectHost(process.env.PUBLIC_HOST);
+      if (!hostname) {
+        res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
+          .end('не задан PUBLIC_HOST: перевод на https выключен');
         return;
       }
       const port = HTTPS_PUBLIC_PORT === 443 ? '' : `:${HTTPS_PUBLIC_PORT}`;

@@ -1967,8 +1967,11 @@ function articleHtml(item) {
   // Картинка показывается только в «Кратко»: от этого зависит отступ текста слева.
   const hasThumb = Boolean(thumb);
   // Заголовок — ссылка на оригинал: открывается в новой вкладке. Раскрытие — по краткому тексту.
-  const title = item.link
-    ? `<a href="${esc(item.link)}" target="_blank" rel="noopener noreferrer">${esc(item.title)}</a>`
+  // Ссылка приходит из чужой ленты: javascript:/data: в href выполнились бы
+  // в контексте читалки. Разрешаем только http(s), иначе заголовок без ссылки.
+  const titleHref = safeHttpUrl(item.link);
+  const title = titleHref
+    ? `<a href="${esc(titleHref)}" target="_blank" rel="noopener noreferrer">${esc(item.title)}</a>`
     : esc(item.title);
   // has-title: у карточки есть заголовок. По нему в кратком виде решается,
   // нужен ли отступ справа под плавающие кнопки.

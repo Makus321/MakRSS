@@ -2131,9 +2131,16 @@ async function bodiesFor(ids) {
   return out;
 }
 
+/** Экранирование текста для вставки в HTML (анонс приходит из чужой ленты). */
+const escapeHtmlText = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]
+));
+
 const itemHtml = async (feed, item) => {
   const body = (await store.body(feed.id, item.id)) ?? {};
-  const html = body.fullHtml || body.content || (item.excerpt ? `<p>${item.excerpt}</p>` : '');
+  // Анонс — обычный текст из ленты: без экранирования он давал HTML-инъекцию
+  // во внешних клиентах Fever (у нас его прикрывал клиентский санитайзер).
+  const html = body.fullHtml || body.content || (item.excerpt ? `<p>${escapeHtmlText(item.excerpt)}</p>` : '');
   // Лента «только картинки»: внешние приложения (Fever) должны получать то же,
   // что видно на сайте — без текста статьи.
   if (feed?.imagesOnly && html) {
