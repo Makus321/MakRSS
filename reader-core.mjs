@@ -44,7 +44,7 @@ import { imageSize } from './lib/imagesize.mjs';
 import { extractArticle, looksLikePageChrome, stripTrackerImages } from './lib/readability.mjs';
 import {
   telegramChannelFromUrl, telegramPreviewUrl, parseTelegramChannel,
-  telegramBotMe, telegramGetUpdates, parseBotUpdate, telegramFileUrl,
+  telegramBotMe, telegramGetUpdates, parseBotUpdate, telegramFileUrl, scrubBotToken,
 } from './lib/telegram.mjs';
 import { Store } from './lib/store.mjs';
 import { safeFetch, SsrfError, finalUrlOf } from './lib/net-guard.mjs';
@@ -906,6 +906,13 @@ async function telegramParse(channel, feedId, firstPageHtml, pages) {
 
 async function refreshFeed(feed, { force = false } = {}) {
   try {
+    // Канал бота наполняется ботом: HTTP-запрос к t.me для него бессмыслен, но
+    // раньше он всё равно делался — тратил лимит запросов и давал ошибки.
+    if (feed.kind === 'telegram-bot') {
+      feed.lastFetched = new Date().toISOString();
+      feed.lastError = '';
+      return { id: feed.id, added: 0, unchanged: true };
+    }
     const isTelegram = feed.kind === 'telegram';
     const channel = isTelegram ? (feed.channel || telegramChannelFromUrl(feed.url)) : null;
     if (isTelegram && !channel) throw new Error('не разобрано имя Telegram-канала');
@@ -921,10 +928,6 @@ async function refreshFeed(feed, { force = false } = {}) {
       return { id: feed.id, added: 0, unchanged: true };
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    if (feed.kind === 'telegram-bot') {
-      feed.lastFetched = new Date().toISOString();
-      return { id: feed.id, added: 0, unchanged: true };   // такие каналы наполняет бот
-    }
     let parsed;
     if (isTelegram) {
       parsed = parseTelegramChannel(res.text, feed.url, feed.id, itemId);
@@ -2333,6 +2336,9 @@ async function storeBotPost({ channel, post }) {
 // Поколение цикла: при смене токена старое поколение выходит, новое запускается
 // из finally — иначе два цикла работали с разными токенами одновременно.
 let botGeneration = 0;
+// Таймер перезапуска после смены токена: без ссылки на него он переживал stop()
+// и поднимал бота у удалённого пользователя.
+let botRestartTimer = null;
 
 async function startTelegramBot() {
   if (!telegramToken()) return;
@@ -2349,7 +2355,10 @@ async function startTelegramBot() {
       log('Telegram-бот: токен убран — опрос остановлен');
       return;
     }
-    const res = await telegramGetUpdates(telegramToken(), offset, 30);
+    // Ошибку сети не выпускаем наружу: без catch она вылетала из цикла как
+    // необработанный отказ и опрос прекращался до перезапуска службы.
+    const res = await telegramGetUpdates(telegramToken(), offset, 30)
+      .catch((err) => ({ ok: false, error: scrubBotToken(err?.message ?? err), updates: [] }));
     // Пока шёл long poll, токен могли сменить или остановить бота.
     if (botStopped || myGen !== botGeneration) break;
     if (!res.ok) {
@@ -2376,7 +2385,13 @@ async function startTelegramBot() {
   } finally {
     botLoopRunning = false;
     // Токен сменили, пока шёл опрос: запускаемся заново с новым токеном.
-    if (myGen !== botGeneration && telegramToken()) setTimeout(() => startTelegramBot(), 200);
+    if (myGen !== botGeneration && telegramToken()) {
+      if (botRestartTimer) clearTimeout(botRestartTimer);
+      botRestartTimer = setTimeout(() => {
+        botRestartTimer = null;
+        startTelegramBot().catch((err) => log(`Telegram-бот: перезапуск не удался (${scrubBotToken(err?.message ?? err)})`));
+      }, 200);
+    }
   }
 }
 
@@ -2398,7 +2413,8 @@ async function applyTelegramToken(rawToken) {
   s.telegram.lastUpdateId = tokenChanged ? 0 : (Number(s.telegram.lastUpdateId) || 0);
   await store.saveStateNow();
   botStopped = true;            // старый цикл завершится после текущего long poll
-  startTelegramBot();           // новое поколение поднимется из finally старого
+  // Новое поколение поднимется из finally старого; ошибку не выпускаем наружу.
+  startTelegramBot().catch((err) => log(`Telegram-бот: запуск не удался (${scrubBotToken(err?.message ?? err)})`));
   return { ok: true, username: me.username };
 }
 
@@ -3112,7 +3128,14 @@ async function serveMedia(req, res, url) {
   } catch { /* ещё не скачано */ }
 
   try {
-    const info = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fileId)}`).then((r) => r.json());
+    // Раньше здесь был fetch без таймаута и без проверки HTTP-статуса: зависший
+    // Telegram держал запрос клиента бесконечно.
+    const infoResponse = await safeFetch(
+      `https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fileId)}`,
+      { signal: AbortSignal.timeout(15000) },
+    );
+    if (!infoResponse.ok) { dropBody(infoResponse); throw new Error(`getFile: HTTP ${infoResponse.status}`); }
+    const info = await infoResponse.json().catch(() => ({}));
     if (!info.ok) throw new Error(info.description ?? 'getFile не удался');
     const filePath = info.result.file_path;
     // Файл бота может быть любым: держим таймаут и предел 50 МБ.
@@ -3124,7 +3147,7 @@ async function serveMedia(req, res, url) {
     res.writeHead(200, { 'content-type': sniffImageType(bin) || 'application/octet-stream', 'cache-control': 'private, max-age=86400', ...NOSNIFF });
     return res.end(bin);
   } catch (err) {
-    log(`медиа: файл не получен: ${err.message}`);
+    log(`медиа: файл не получен: ${scrubBotToken(err.message)}`);
     res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', ...NOSNIFF }).end('файл недоступен');
   }
 }
@@ -4229,6 +4252,7 @@ export function stop() {
   stopped = true;
   botStopped = true;                     // останавливаем опрос Telegram
   botLoopRunning = false;
+  if (botRestartTimer) { clearTimeout(botRestartTimer); botRestartTimer = null; }
   if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
   if (pumpTimer) { clearTimeout(pumpTimer); pumpTimer = null; }
   nextRefreshAt = null;
