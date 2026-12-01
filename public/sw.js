@@ -8,7 +8,7 @@
 //  3) картинки и видео — тоже в кэш, чтобы прочитанное открывалось без сети;
 //  4) всё остальное (вход, админка, Fever, действия) — только через сеть.
 
-const CACHE = 'rss-shell-v456';   // 195: оболочка перезабирается — иначе старый app.js живёт в кэше
+const CACHE = 'rss-shell-v457';   // 195: оболочка перезабирается — иначе старый app.js живёт в кэше
 // Кэш данных убран: «прогрев» статей никто не запрашивал, а кэш с
 // авторизованными данными оставался на диске после выхода.
 const MEDIA_CACHE = 'rss-media-v151';
@@ -75,7 +75,9 @@ async function negativeCache(request, cacheName) {
   if (stored) return stored;
   const response = await fetch(request);
   if (response.status === 404) {
-    await cache.put(request, new Response('', { status: 204 })).catch(() => {});
+    // null, а не '' — Response со статусом 204 не может иметь тело, иначе
+    // конструктор бросает TypeError и «отрицательный» кэш не работал.
+    await cache.put(request, new Response(null, { status: 204 })).catch(() => {});
     return new Response('', { status: 404 });
   }
   if (response.ok) await cache.put(request, response.clone()).catch(() => {});

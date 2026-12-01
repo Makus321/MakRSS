@@ -2970,7 +2970,9 @@ async function ensureBodiesNeeded(force = false) {
     // Пустой ответ не считаем окончательным: сервер мог не успеть, и статья
     // навсегда оставалась «без текста», хотя текст есть. Пробуем до трёх раз.
     for (const id of need) {
-      if (state.bodies.has(id)) continue;
+      // Раньше проверялось наличие записи, а она создавалась тут же с пустым
+      // телом: счётчик попыток не рос, и запрос повторялся бесконечно.
+      if (isBodyLoaded(id)) continue;
       const tries = (state.bodyTries.get(id) ?? 0) + 1;
       state.bodyTries.set(id, tries);
       state.bodies.set(id, { content: '', fullHtml: '', loaded: tries >= 3 });
@@ -3228,6 +3230,9 @@ async function flushPendingReads() {
     for (const [id, read] of pendingReads) byValue.get(read).push(id);
     for (const [read, ids] of byValue) {
       if (!ids.length) continue;
+      // Запоминаем, что именно отправляли: если человек успел переключить
+      // отметку, пока шёл запрос, свежую правку нельзя терять.
+      const sentValues = new Map(ids.map((id) => [id, pendingReads.get(id)]));
       try {
         const payload = await api('/api/read', { ids, read, light: true });
         if (Number.isFinite(payload?.revision)) state.revision = payload.revision;
@@ -3237,7 +3242,10 @@ async function flushPendingReads() {
         const confirmed = Array.isArray(payload?.applied) ? new Set(payload.applied) : null;
         const unknown = new Set(Array.isArray(payload?.missing) ? payload.missing : []);
         for (const id of ids) {
-          if (!confirmed || confirmed.has(id) || unknown.has(id)) pendingReads.delete(id);
+          if (!confirmed || confirmed.has(id) || unknown.has(id)) {
+            // Удаляем, только если отметка не изменилась за время запроса.
+            if (pendingReads.get(id) === sentValues.get(id)) pendingReads.delete(id);
+          }
         }
         savePendingReads();
         if (payload?.data) rememberData(payload.data);
