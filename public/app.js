@@ -1302,6 +1302,9 @@ function setupEmbeds(root = document) {
       frame.loading = 'lazy';
       frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
       frame.allowFullscreen = true;
+      // Плеер — чужая страница: песочница и пустой referrer.
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups');
+      frame.setAttribute('referrerpolicy', 'no-referrer');
       frame.className = 'embed-frame';
       box.replaceChildren(frame);
     });
@@ -5881,15 +5884,31 @@ function sanitize(html, baseUrl, { slot = true } = {}) {
     for (const attr of [...el.attributes]) {
       const name = attr.name.toLowerCase();
       const value = attr.value.trim();
-      // data-* из разметки статьи вычищаем: подделанный data-rss-embed дал бы
-      // подстановку чужого адреса в плеер. Свой атрибут ставим только мы.
-      if (name.startsWith('data-') && name !== 'data-rss-embed') {
+      // Белый список: всё остальное снимаем. Раньше был чёрный, и в разметке
+      // выживали id, name, class, autofocus, popover — с ними можно было
+      // подменить элементы интерфейса (DOM clobbering).
+      const urlAttrs = name === 'href' ? ['A']
+        : name === 'src' ? ['IMG', 'VIDEO', 'AUDIO', 'SOURCE']
+          : name === 'poster' ? ['VIDEO']
+            : name === 'srcset' ? ['IMG', 'SOURCE'] : null;
+      if (!urlAttrs) {
+        if (name === 'data-rss-embed') {
+          // Плеер: только http(s) и только известный хостинг плееров.
+          const target = safeHttpUrl(value);
+          if (!target || !PLAYER_HOSTS.test(new URL(target).hostname)) el.removeAttribute(attr.name);
+          continue;
+        }
+        if (['title', 'alt', 'colspan', 'rowspan', 'datetime'].includes(name)) continue;
+        if (['controls', 'preload', 'playsinline', 'muted', 'loop'].includes(name)) continue;
         el.removeAttribute(attr.name);
-      } else if (name.startsWith('on') || name === 'style' || name === 'srcdoc' || name === 'formaction') {
-        el.removeAttribute(attr.name);
-      } else if (['href', 'src', 'poster'].includes(name)) {
+        continue;
+      }
+      if (!urlAttrs.includes(el.tagName)) { el.removeAttribute(attr.name); continue; }
+      if (['href', 'src', 'poster'].includes(name)) {
         // Свои ссылки (/api/media) оставляем как есть — их не надо ни резолвить, ни проксировать.
-        const internal = value.startsWith('/api/');
+        // Только свои эндпоинты картинок: раньше принимался любой /api/...,
+        // и разметка статьи могла заставить клиент дёрнуть /api/read или /api/state.
+        const internal = /^\/api\/(media\?|img\?u=|video\?u=|thumb\?id=|favicon\?f=)/.test(value);
         const abs = internal ? value : resolve(value);
         // data: принимаем только для растровых картинок: svg с data: в src
         // давал предупреждения и в принципе не должен попадать в разметку.
@@ -5967,6 +5986,9 @@ function sanitize(html, baseUrl, { slot = true } = {}) {
   // Слоты — только для обычных статей: в лентах «только картинки» изображения
   // собираются отдельно, и подмена <img> на слот оставляла статью без картинок.
   if (slot) slotifyImages(root);
+  // class из разметки статьи вычищается, поэтому бокс плеера помечаем сами:
+  // иначе данные для плеера есть, а вёрстка .embed-box не применяется.
+  for (const box of root.querySelectorAll('[data-rss-embed]')) box.classList.add('embed-box');
   trimPromoTail(root);
   return root.innerHTML;
 }

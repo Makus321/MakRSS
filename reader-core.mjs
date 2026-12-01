@@ -1865,12 +1865,14 @@ const ICON_MAGIC = [
 const looksLikeImage = (buffer) => Boolean(buffer?.length) && ICON_MAGIC.some((test) => test(buffer));
 /** Тип картинки по первым байтам: кэш хранит и JPEG, и PNG, и WebP, и GIF. */
 function sniffImageType(buffer) {
-  if (!buffer || !buffer.length) return 'image/jpeg';
+  if (!buffer || !buffer.length) return '';
   if (buffer[0] === 0x89 && buffer[1] === 0x50) return 'image/png';
   if (buffer[0] === 0x47 && buffer[1] === 0x49) return 'image/gif';
   if (buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[8] === 0x57) return 'image/webp';
   if (buffer[0] === 0xff && buffer[1] === 0xd8) return 'image/jpeg';
-  return 'image/jpeg';
+  // Неизвестные байты — не картинка: раньше здесь возвращался image/jpeg, и
+  // любой файл отдавался как изображение.
+  return '';
 }
 
 const ICON_TYPE = (buffer, headerType) => {
@@ -2959,7 +2961,7 @@ async function serveMedia(req, res, url) {
     const target = mediaPathFor(feedId, postId, index);
     try {
       const data = await readFile(target);
-      res.writeHead(200, { 'content-type': sniffImageType(data), 'cache-control': 'private, max-age=86400' });
+      res.writeHead(200, { 'content-type': sniffImageType(data) || 'application/octet-stream', 'cache-control': 'private, max-age=86400', ...NOSNIFF });
       return res.end(data);
     } catch { /* ещё не скачано */ }
     const stored = (await store.body(feedId, postId)) ?? {};
@@ -2986,7 +2988,7 @@ async function serveMedia(req, res, url) {
       await writeFile(target, bin).catch(() => {});
       pruneMediaCache().catch(() => {});   // кэш не должен расти без предела
       res.writeHead(200, {
-        'content-type': sniffImageType(bin),
+        'content-type': sniffImageType(bin) || 'application/octet-stream',
         'cache-control': 'private, max-age=86400',
       });
       return res.end(bin);
@@ -3003,7 +3005,7 @@ async function serveMedia(req, res, url) {
           await sleep(250);
           try {
             const data = await readFile(target);
-            res.writeHead(200, { 'content-type': sniffImageType(data), 'cache-control': 'private, max-age=86400' });
+            res.writeHead(200, { 'content-type': sniffImageType(data) || 'application/octet-stream', 'cache-control': 'private, max-age=86400', ...NOSNIFF });
             return res.end(data);
           } catch { /* ещё не появился */ }
         }
@@ -3023,7 +3025,7 @@ async function serveMedia(req, res, url) {
   const cached = path.join(MEDIA_DIR, key);
   try {
     const data = await readFile(cached);
-    res.writeHead(200, { 'content-type': sniffImageType(data), 'cache-control': 'private, max-age=86400' });
+    res.writeHead(200, { 'content-type': sniffImageType(data) || 'application/octet-stream', 'cache-control': 'private, max-age=86400', ...NOSNIFF });
     return res.end(data);
   } catch { /* ещё не скачано */ }
 
@@ -3037,10 +3039,11 @@ async function serveMedia(req, res, url) {
     const type = MEDIA_TYPES[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream';
     await writeFile(cached, bin);
     pruneMediaCache().catch(() => {});   // кэш файлов бота тоже не должен расти без предела
-    res.writeHead(200, { 'content-type': sniffImageType(bin), 'cache-control': 'private, max-age=86400' });
+    res.writeHead(200, { 'content-type': sniffImageType(bin) || 'application/octet-stream', 'cache-control': 'private, max-age=86400', ...NOSNIFF });
     return res.end(bin);
   } catch (err) {
-    res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' }).end(`не удалось получить файл: ${err.message}`);
+    log(`медиа: файл не получен: ${err.message}`);
+    res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', ...NOSNIFF }).end('файл недоступен');
   }
 }
 
