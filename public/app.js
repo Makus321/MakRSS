@@ -1446,7 +1446,10 @@ function commentsHtml(item) {
     const isNew = newSet.has(String(node.id))
       || commentHighlightHold.has(commentHoldKey(item.id, String(node.id)));
     return `
-    <div class="comment${isNew ? ' is-new' : ''}" data-comment-id="${esc(String(node.id))}" style="margin-left:${Math.min(node.depth, 6) * 14}px"${isNew ? ` data-comment-new="${esc(String(node.id))}"` : ''}>
+    <!-- Отступ у всех веток одинаковый: раньше он рос с глубиной, и на
+    длинных ветках текст уезжал вправо почти за экран. Кто кому отвечает, видно
+    по порядку и линиям слева. -->
+    <div class="comment${isNew ? ' is-new' : ''}" data-comment-id="${esc(String(node.id))}"${isNew ? ` data-comment-new="${esc(String(node.id))}"` : ''}>
       <div class="comment-head">
         <span class="comment-author">${esc(node.author)}</span>
         <span>${esc(timeAgo(node.date))}</span>
