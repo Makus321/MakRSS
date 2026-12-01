@@ -68,7 +68,13 @@ if [[ -f "$ENV_FILE" ]]; then
   ADMIN_USER="$(grep -E '^ADMIN_USER=' "$ENV_FILE" | cut -d= -f2- || echo "$ADMIN_USER")"
   ADMIN_PASS="$(grep -E '^ADMIN_PASS=' "$ENV_FILE" | cut -d= -f2- || true)"
 else
-  ADMIN_PASS="${ADMIN_PASS:-admin}"
+  # Пароль по умолчанию «admin» — готовые ворота в админку. Если не задан,
+  # генерируем случайный и не печатаем его в консоль (только в ENV_FILE).
+  ADMIN_PASS="${ADMIN_PASS:-}"
+  if [[ -z "$ADMIN_PASS" ]]; then
+    ADMIN_PASS="$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | cut -c1-20)"
+    ADMIN_GENERATED=yes
+  fi
   say "пишу $ENV_FILE (администратор $ADMIN_USER, пароль по умолчанию — смените в /admin)"
   # umask 077: файл с паролем администратора не должен быть доступен другим.
   umask 077

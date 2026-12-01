@@ -32,7 +32,9 @@ HTTPS_PORT="${HTTPS_PORT:-8788}"
 ACME_DIR="${ACME_DIR:-/var/www/acme}"
 NODE_VERSION="${NODE_VERSION:-22.11.0}"
 ADMIN_USER="${ADMIN_USER:-admin}"
-ADMIN_PASS="${ADMIN_PASS:-admin}"
+# Пустой ADMIN_PASS = сгенерировать случайный при установке (в открытом виде
+# в скрипте пароль не хранится).
+ADMIN_PASS="${ADMIN_PASS:-}"
 WITH_HAPROXY="${WITH_HAPROXY:-auto}"
 SKIP_NODE="${SKIP_NODE:-no}"
 SKIP_CERT="${SKIP_CERT:-no}"
@@ -48,18 +50,6 @@ die() { printf '\n\033[1;31mОшибка: %s\033[0m\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "нужны права root: sudo $0"
 
-# Домен и имена подставляются в конфиги, пути и юнит systemd: без проверки
-# значение вида «a; rm -rf /» или с переводом строки ломало файлы.
-newline='
-'
-[[ "$DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "недопустимый DOMAIN: $DOMAIN"
-[[ "$APP_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "недопустимое имя APP_USER: $APP_USER"
-[[ "$ADMIN_USER" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || die "недопустимое имя ADMIN_USER: $ADMIN_USER"
-[[ "$ADMIN_PASS" != *"$newline"* ]] || die "пароль администратора не должен содержать перевод строки"
-[[ "$EMAIL" != *"$newline"* ]] || die "EMAIL не должен содержать перевод строки"
-for port in "$HTTP_PORT" "$HTTPS_PORT"; do
-  [[ "$port" =~ ^[0-9]{2,5}$ ]] || die "недопустимый порт: $port"
-done
 
 # Домен и имена подставляются в конфиги, пути и юнит systemd: без проверки
 # значение вида «a; rm -rf /» или с переводом строки ломало файлы.
@@ -83,8 +73,15 @@ install_node() {
   if command -v node >/dev/null 2>&1; then
     major="$(node -e 'console.log(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
   fi
-  if [[ "$major" -ge 18 && "$SKIP_NODE" != yes ]]; then
-    note "Node.js уже есть: $(node -v) — оставляю как есть"
+  if [[ "$SKIP_NODE" == yes ]]; then
+    command -v node >/dev/null 2>&1 || die "SKIP_NODE=yes, но node не найден в PATH"
+    NODE_BIN="$(command -v node)"
+    note "Node.js: $("$NODE_BIN" -v) — установку пропускаю (SKIP_NODE=yes)"
+    return
+  fi
+  if [[ "$major" -ge 18 ]]; then
+    NODE_BIN="$(command -v node)"
+    note "Node.js уже есть: $("$NODE_BIN" -v) — оставляю как есть"
     return
   fi
   say "ставлю Node.js ${NODE_VERSION} (официальная сборка)"
@@ -138,6 +135,11 @@ install_app() {
   done
   chown -R root:root "$APP_DIR"
   chmod -R go-w "$APP_DIR"
+  # Синтаксис проверяем до запуска службы: иначе systemd поднимает процесс,
+  # он падает на первом же файле, а установка «проходит успешно».
+  for entry in server.mjs reader-core.mjs public/app.js; do
+    "$NODE_BIN" --check "$APP_DIR/$entry" || die "файл $entry не разбирается"
+  done
   note "файлов: $(find "$APP_DIR" -type f | wc -l)"
 }
 
@@ -185,7 +187,7 @@ write_unit() {
   sed -e "s|__APP_DIR__|$APP_DIR|g" \
       -e "s|__DATA_DIR__|$DATA_DIR|g" \
       -e "s|__APP_USER__|$APP_USER|g" \
-      -e "s|__NODE__|/usr/local/bin/node|g" \
+      -e "s|__NODE__|$NODE_BIN|g" \
       "$SRC_DIR/deploy/rss-reader.service" > "$UNIT_FILE"
   chmod 644 "$UNIT_FILE"
   systemctl daemon-reload
@@ -316,6 +318,14 @@ verify() {
   fi
 }
 
+# Пароль администратора: если не задан — случайный. Пароль пишется в ENV_FILE
+# (права 600) и в консоль не выводится, чтобы не осесть в истории и логах.
+if [[ -z "$ADMIN_PASS" ]]; then
+  ADMIN_PASS="$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | cut -c1-20)"
+  ADMIN_PASS_GENERATED=yes
+  note "администратор $ADMIN_USER: пароль сгенерирован и записан в $ENV_FILE"
+fi
+
 install_node
 create_user
 install_app
@@ -334,7 +344,8 @@ cat <<EOF
 
   Читалка:   https://$DOMAIN/
   Админка:   https://$DOMAIN/admin
-  Логин:     $ADMIN_USER   (пароль по умолчанию $ADMIN_PASS — смените в админке)
+  Логин:     $ADMIN_USER
+  Пароль:    в $ENV_FILE (строка ADMIN_PASS, права 600) — смените в /admin
   Служба:    systemctl status rss-reader
   Логи:      journalctl -u rss-reader -f
   Данные:    $DATA_DIR
