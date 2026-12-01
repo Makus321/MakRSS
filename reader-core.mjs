@@ -41,7 +41,7 @@ import { pipeline } from 'node:stream/promises';
 import { parseFeed, looksLikeFeed, discoverFeedLinks, htmlToText, itemId, stripFeedNoise } from './lib/feed.mjs';
 import { parseXml, localName, elementChildren } from './lib/xml.mjs';
 import { imageSize } from './lib/imagesize.mjs';
-import { extractArticle, looksLikePageChrome, stripTrackerImages } from './lib/readability.mjs';
+import { extractArticle, looksLikePageChrome, stripTrackerImages, stripCommentBlocks } from './lib/readability.mjs';
 import {
   telegramChannelFromUrl, telegramPreviewUrl, parseTelegramChannel,
   telegramBotMe, telegramGetUpdates, parseBotUpdate, telegramFileUrl, scrubBotToken,
@@ -146,7 +146,9 @@ async function refreshVersion() {
   return loadVersion();
 }
 
-const PARSER_VERSION = 18;
+// 19: из тела статьи убираем блоки комментариев (iXBT) и картинки-значки
+// достижений, а размеры картинок больше не вырезаются санитайзером.
+const PARSER_VERSION = 19;
 
 // Счётчик изменений состава статей (не отметок): по нему клиент понимает,
 // что в ленте появились новые статьи и нужен полный список, а не только отметки.
@@ -160,7 +162,9 @@ const HABR_NOW_TITLE = 'Хабр · Читают сейчас';
 // Блок показываем только тем, кто читает Хабр через RSS.
 const HABR_RSS_RE = /^https?:\/\/(?:www\.)?habr\.com\/ru\/rss\/(?:articles|all|top|feed|hubs)/i;
 // Версия разовой чистки сохранённых тел: растёт, когда нужно перечистить.
-const CLEANUP_VERSION = 1;
+// 2: из сохранённых тел убираем блоки комментариев и картинки-значки
+// (у iXBT комментарии попадали в текст новости).
+const CLEANUP_VERSION = 2;
 // Версия сохранённых полных текстов. Когда меняется разбор страницы (картинки,
 // видео), старые тексты надо перекачать — иначе они остаются в прежнем виде.
 const BODY_VERSION = 19;   // 19: чистка сохранённых тел на месте (18 уже стояла в данных после перекачки)
@@ -4420,6 +4424,11 @@ async function cleanupStoredBodies() {
         const html = body[field];
         if (!html || typeof html !== 'string') continue;
         let cleaned = html;
+        // Комментарии и значки достижений в уже сохранённых текстах: у iXBT
+        // блок комментариев оказывался прямо в теле новости.
+        if (/comments?(?:-header|-static-list|-list|-block|-section)|comment-tone|achievement/i.test(cleaned)) {
+          cleaned = stripTrackerImages(stripCommentBlocks(cleaned));
+        }
         if (EMOJI.test(cleaned)) cleaned = cleanEmoji(cleaned);
         if (NOISE.test(cleaned)) cleaned = stripFeedNoise(cleaned);
         if (cleaned !== html) { body[field] = cleaned; changed = true; }
