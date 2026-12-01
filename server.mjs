@@ -213,23 +213,65 @@ function readRawBody(req, limit = 4 * 1024 * 1024) {
   if (typeof req.__body === 'string') return Promise.resolve(req.__body);
   return new Promise((resolve, reject) => {
     let size = 0;
+    let settled = false;
     const chunks = [];
-    req.on('data', (chunk) => {
+
+    const cleanup = () => {
+      req.removeListener('data', onData);
+      req.removeListener('end', onEnd);
+      req.removeListener('error', onError);
+      req.removeListener('aborted', onAborted);
+      req.removeListener('close', onClose);
+    };
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+    const done = (value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+
+    const onData = (chunk) => {
+      if (settled) return;
       size += chunk.length;
       if (size > limit) {
-        // Не рвём соединение: обработчик ещё должен ответить 413. Тело дочитываем
-        // вхолостую, а накопленные буферы отпускаем — иначе они висели в памяти.
+        // Отвечаем 413 и отпускаем буферы. Соединение не рвём сразу — иначе
+        // клиент не успевает получить ответ; рвём, только если он продолжает
+        // слать (больше четырёх пределов).
+        chunks.length = 0;
         const error = new Error('слишком большое тело запроса');
         error.statusCode = 413;
-        chunks.length = 0;
-        req.resume();
-        reject(error);
+        fail(error);
+        if (size > limit * 4 && typeof req.destroy === 'function') req.destroy();
+        else if (typeof req.resume === 'function') req.resume();
         return;
       }
       chunks.push(chunk);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
+    };
+    const onEnd = () => done(Buffer.concat(chunks).toString('utf8'));
+    const onError = (error) => fail(error);
+    const onAborted = () => {
+      const error = new Error('запрос прерван');
+      error.statusCode = 400;
+      fail(error);
+    };
+    const onClose = () => {
+      if (settled) return;
+      const error = new Error('соединение закрыто до конца тела');
+      error.statusCode = 400;
+      fail(error);
+    };
+
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', onError);
+    req.on('aborted', onAborted);
+    req.on('close', onClose);
   });
 }
 
@@ -440,6 +482,9 @@ const subscribers = new Map();   // userId -> Set<res>
 const revisions = new Map();     // userId -> последняя отправленная ревизия
 
 function subscribe(user, res) {
+  // Соединение могло закрыться, пока ждали ядро: такой res остался бы в наборе
+  // навсегда, и каждую секунду мы писали бы в мёртвый сокет.
+  if (res.destroyed || res.writableEnded) return;
   let set = subscribers.get(user.id);
   if (!set) { set = new Set(); subscribers.set(user.id, set); }
   // Больше пяти вкладок на пользователя держать незачем.
@@ -457,7 +502,14 @@ function subscribe(user, res) {
   });
 }
 
+let pushInFlight = false;
+
 async function pushRevisions() {
+  // Защита от наложения: ядро поднимается асинхронно, и секундный интервал
+  // мог запустить второй проход поверх первого.
+  if (pushInFlight) return;
+  pushInFlight = true;
+  try {
   for (const [userId, set] of subscribers) {
     const user = users.byId(userId);
     if (!user || user.disabled || !cores.has(userId)) continue;
@@ -476,8 +528,13 @@ async function pushRevisions() {
     revisions.set(userId, key);
     const message = `data: ${JSON.stringify({ revision: value, refreshing: busy })}\n\n`;
     for (const res of set) {
-      try { res.write(message); } catch { /* соединение уже закрыто */ }
+      if (res.destroyed || res.writableEnded) { set.delete(res); continue; }
+      try { res.write(message); } catch { set.delete(res); }
     }
+    if (!set.size) { subscribers.delete(userId); revisions.delete(userId); }
+  }
+  } finally {
+    pushInFlight = false;
   }
 }
 
@@ -593,6 +650,7 @@ async function onRequest(req, res) {
       } catch { /* ядро поднимется при следующем запросе */ }
       res.write('retry: 5000\n\n');
       // Сразу отдаём и признак обновления: клиент не должен ждать второго события.
+      if (res.destroyed || res.writableEnded) return undefined;
       res.write(`data: ${JSON.stringify({ revision: initial, refreshing: initialBusy })}\n\n`);
       revisions.set(watcher.id, `${initial}:${initialBusy ? 1 : 0}`);
       subscribe(watcher, res);
@@ -804,12 +862,23 @@ server.listen(PORT, HOST, async () => {
   }
 });
 
+let shuttingDown = false;
+
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
-    log('останов: сохраняю состояние и тексты статей');
+    // Повторный сигнал раньше запускал остановку параллельно.
+    if (shuttingDown) return;
+    shuttingDown = true;
+    log('останов: закрываю серверы и сохраняю состояние');
     // Страховка: systemd не должен убивать процесс раньше, чем закончится запись.
     const guard = setTimeout(() => process.exit(0), 8000);
     guard.unref?.();
+    // Сначала перестаём принимать запросы: иначе они продолжают менять
+    // состояние, пока мы его сохраняем.
+    await Promise.all([
+      new Promise((resolve) => server.close(() => resolve())),
+      httpsServer ? new Promise((resolve) => httpsServer.close(() => resolve())) : Promise.resolve(),
+    ]).catch(() => {});
     for (const core of cores.values()) {
       try {
         const mod = await core;

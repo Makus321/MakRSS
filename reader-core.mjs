@@ -335,6 +335,9 @@ const fmtBytes = (n) => (n >= 1048576 ? `${Math.round(n / 1048576)} МБ` : `${M
  * Читает тело ответа с пределом по размеру. Сначала проверяем content-length
  * (дешёвый отказ), затем считаем байты по мере чтения: заголовку верить нельзя.
  */
+// Сколько подписок можно импортировать за один раз.
+const OPML_MAX_ENTRIES = 500;
+
 async function readLimited(response, limit, what = 'ответ') {
   const declared = Number(response.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > limit) {
@@ -1816,29 +1819,79 @@ const MIME = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
+/**
+ * Отменяет тело ответа, которое мы не будем читать. Без этого сокет висит до
+ * таймаута: у пула кончаются соединения, а память держит буферы ответа.
+ */
+const dropBody = (response) => {
+  try { response?.body?.cancel?.(); } catch { /* уже закрыто */ }
+};
+
 function readBody(req, limit = 2 * 1024 * 1024) {
   // Контроллер мог уже прочитать тело (например, чтобы понять, чей ключ Fever).
   if (typeof req.__body === 'string') return Promise.resolve(req.__body);
   return new Promise((resolve, reject) => {
     let size = 0;
+    let settled = false;
     const chunks = [];
-    req.on('data', (c) => {
-      size += c.length;
+
+    const cleanup = () => {
+      req.removeListener('data', onData);
+      req.removeListener('end', onEnd);
+      req.removeListener('error', onError);
+      req.removeListener('aborted', onAborted);
+      req.removeListener('close', onClose);
+    };
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+    const done = (value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+
+    const onData = (chunk) => {
+      if (settled) return;
+      size += chunk.length;
       if (size > limit) {
-        // Помечаем как ошибку клиента (413) и отпускаем буферы: раньше это был
-        // 500, а chunks оставались в памяти до конца запроса.
+        // Тело больше предела: отпускаем буферы и отвечаем 413. Соединение не
+        // рвём сразу — иначе клиент не успевает получить ответ; но если он
+        // продолжает слать (больше четырёх пределов), рвём, чтобы не тянуть.
+        chunks.length = 0;
         const error = new Error('слишком большое тело запроса');
         error.statusCode = 413;
-        chunks.length = 0;
-        req.removeAllListeners('data');
-        req.on('data', () => {});
-        reject(error);
+        fail(error);
+        if (size > limit * 4 && typeof req.destroy === 'function') req.destroy();
+        else if (typeof req.resume === 'function') req.resume();
         return;
       }
-      chunks.push(c);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
+      chunks.push(chunk);
+    };
+    const onEnd = () => done(Buffer.concat(chunks).toString('utf8'));
+    const onError = (error) => fail(error);
+    // Обрыв соединения не должен оставлять промис висеть навсегда.
+    const onAborted = () => {
+      const error = new Error('запрос прерван');
+      error.statusCode = 400;
+      fail(error);
+    };
+    const onClose = () => {
+      if (settled) return;
+      const error = new Error('соединение закрыто до конца тела');
+      error.statusCode = 400;
+      fail(error);
+    };
+
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', onError);
+    req.on('aborted', onAborted);
+    req.on('close', onClose);
   });
 }
 
@@ -2409,10 +2462,19 @@ async function serveVideo(req, res, url) {
     if (req.headers.range) headers.range = req.headers.range;   // перемотка
     // Таймаут обязателен: переданный signal отключает стандартный таймаут safeFetch,
     // и зависший сервер держал соединение бесконечно.
-    const response = await safeFetch(source, {
-      headers,
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
-    });
+    // Таймаут нужен только на ЗАГОЛОВКИ: раньше он висел на всём запросе и рвал
+    // видео длиннее 20 секунд. Дальше тело идёт, пока клиент сам не отключится.
+    const headerTimeout = new AbortController();
+    const headerTimer = setTimeout(() => headerTimeout.abort(), 20_000);
+    let response;
+    try {
+      response = await safeFetch(source, {
+        headers,
+        signal: AbortSignal.any([controller.signal, headerTimeout.signal]),
+      });
+    } finally {
+      clearTimeout(headerTimer);
+    }
     if (!response.ok && response.status !== 206) throw new Error(`ответ ${response.status}`);
     if (!response.body) throw new Error('пустой ответ');
     const out = {
@@ -2431,8 +2493,11 @@ async function serveVideo(req, res, url) {
     await pipeline(Readable.fromWeb(response.body), res, { end: true });
   } catch (err) {
     // Приватный адрес: отвечаем 403, а не «не удалось получить».
-    if (err instanceof SsrfError) { if (!res.headersSent) res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); res.end('адрес не разрешён'); return; }
-    if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+    // Заголовки уже ушли — значит поток оборвался на середине. Текст ошибки в
+    // поток видео дописывать нельзя: плеер получит мусор в конце файла.
+    if (res.headersSent) { res.destroy(); return; }
+    if (err instanceof SsrfError) { res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); res.end('адрес не разрешён'); return; }
+    res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
     res.end('видео не удалось получить');
   }
 }
@@ -2517,7 +2582,7 @@ async function serveThumb(req, res, url) {
       signal: AbortSignal.timeout(15000),
     });
     const type = String(response.headers.get('content-type') ?? '');
-    if (!response.ok || !type.startsWith('image/')) throw new Error(`ответ ${response.status}`);
+    if (!response.ok || !type.startsWith('image/')) { dropBody(response); throw new Error(`ответ ${response.status}`); }
     let buffer = await readLimited(response, THUMB_MAX_BYTES, 'миниатюра');
     // Анимированный GIF превращаем в статичную картинку — первый кадр.
     if (/gif/i.test(type)) buffer = firstGifFrame(buffer) ?? buffer;
@@ -2811,7 +2876,7 @@ async function serveImage(req, res, url) {
     // SVG некоторые сайты отдают как application/octet-stream: раньше такая
     // картинка считалась «не картинкой» и не показывалась вовсе.
     const svgSource = looksLikeSvg(type, source, null) || /\.svg(?:$|[?#])/i.test(source);
-    if (!response.ok || (!type.startsWith('image/') && !svgSource)) throw new Error(`ответ ${response.status}`);
+    if (!response.ok || (!type.startsWith('image/') && !svgSource)) { dropBody(response); throw new Error(`ответ ${response.status}`); }
     const buffer = await readLimited(response, IMG_MAX_BYTES, 'картинка');
     await mkdir(MEDIA_DIR, { recursive: true });
     if (svgSource || looksLikeSvg(type, source, buffer)) {
@@ -2874,7 +2939,7 @@ async function cachePostMedia(feedId, itemId, html, limit = 12) {
     try { await readFile(target); saved += 1; continue; } catch { /* ещё нет в кэше */ }
     try {
     const response = await safeFetch(urls[index], { headers: { 'user-agent': UA, accept: '*/*' }, signal: AbortSignal.timeout(15000) });
-      if (!response.ok) continue;
+      if (!response.ok) { dropBody(response); continue; }
       const bin = await readLimited(response, MEDIA_MAX_BYTES, 'картинка поста');
       if (bin.length < 200) continue;
       await writeFile(target, bin);
@@ -2896,7 +2961,7 @@ async function ensureCachedMedia(feedId, itemId, index, remoteUrl) {
   if (!remoteUrl) return false;
   try {
     const response = await safeFetch(remoteUrl, { headers: { 'user-agent': UA, accept: '*/*' }, signal: AbortSignal.timeout(15000) });
-    if (!response.ok) return false;
+    if (!response.ok) { dropBody(response); return false; }
     const bin = await readLimited(response, MEDIA_MAX_BYTES, 'картинка поста');
     if (bin.length < 200) return false;
     await mkdir(MEDIA_DIR, { recursive: true }).catch(() => {});
@@ -3854,6 +3919,11 @@ async function api(req, res, url) {
     }
     if (req.method === 'POST') {
       const entries = fromOpml(await readBody(req, 8 * 1024 * 1024));
+      // Предел числа подписок: тело ограничено 8 МБ, но в нём до 20 000 записей,
+      // и импорт запускал десятки тысяч запросов к чужим сайтам.
+      if (entries.length > OPML_MAX_ENTRIES) {
+        return json(res, 400, { ok: false, error: `слишком много подписок: ${entries.length}, предел ${OPML_MAX_ENTRIES}` });
+      }
       const added = [];
       const failed = [];
       const queue = [...entries];
