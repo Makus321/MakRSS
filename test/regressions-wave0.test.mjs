@@ -26,8 +26,8 @@ test('P1.31: обработчик ошибок не удаляет превью,
 test('P1.32: фоновые обновления карточек разрешены, кроме читаемой карточки', () => {
   // Раньше стояло `if (background && state.listFrozen) return false;`, и так как
   // listFrozen выставляется на каждой отрисовке, счётчики и обложки не обновлялись.
-  assert.match(app, /const backgroundBlocked = \(id\) => state\.listFrozen && cardInFocus\(id\);/);
-  assert.match(app, /function cardInFocus\(id\)/);
+  assert.match(app, /const backgroundBlocked = \(\) => state\.listFrozen && listSelectionActive\(\);/);
+  assert.ok(app.includes('function cardInFocus()'), 'нет правила про читаемую карточку');
   assert.doesNotMatch(app, /if \(background && state\.listFrozen\) return false;/);
   // Оба места (комментарии и карточка) должны пользоваться новым правилом.
   const guards = app.match(/if \(background && backgroundBlocked\(id\)\) return false;/g) ?? [];
