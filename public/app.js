@@ -5661,7 +5661,7 @@ async function start() {
   hideLoader();                           // данные пришли — снимаем затемнение
 }
 
-if (DEBUG) window.__rssDebug = { state, heldItems, commentIndent, commentShift, commentHighlightHoldMs, fallbackThumbs, scheduleThumbRetry, slotifyImages, setupImageSlots, loadSlotImage, itemsOfView, visibleItems, renderList, renderToolbar, renderSidebar, updateFooterStats, ensureBodiesNeeded, expandItem, loadData, rememberData, render, viewKey, markCommentsSeen, commentHighlightHold, bodyHtml, sanitize, imageSrc, setupEmbeds, safeHttpUrl };
+if (DEBUG) window.__rssDebug = { state, heldItems, commentIndent, commentShift, commentHighlightHoldMs, fallbackThumbs, scheduleThumbRetry, slotifyImages, setupImageSlots, loadSlotImage, patchCard, patchComments, backgroundBlocked, itemsOfView, visibleItems, renderList, renderToolbar, renderSidebar, updateFooterStats, ensureBodiesNeeded, expandItem, loadData, rememberData, render, viewKey, markCommentsSeen, commentHighlightHold, bodyHtml, sanitize, imageSrc, setupEmbeds, safeHttpUrl };
 
 start();
 let pollTimer = null;              // таймер опроса сервера (перепланируется сам)
