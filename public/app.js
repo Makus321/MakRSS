@@ -2129,6 +2129,35 @@ function markWideRow(row, images) {
  * Превью, которое не загрузилось, заменяем иконкой ленты: пустая плашка выбивалась
  * из ряда карточек. Иконка берётся из data-fallback, повторно не подставляется.
  */
+/**
+ * Пробует вернуть настоящую картинку вместо иконки. Сайт мог не отдать кадр
+ * из-за таймаута или временной ошибки — без этого превью оставалось иконкой
+ * до переключения ленты или перезагрузки страницы.
+ */
+const THUMB_RETRY_DELAYS_MS = [10_000, 30_000, 120_000, 300_000];
+
+function scheduleThumbRetry(img, attempt = 0) {
+  if (attempt >= THUMB_RETRY_DELAYS_MS.length) return;
+  const delay = THUMB_RETRY_DELAYS_MS[attempt];
+  setTimeout(() => {
+    // Карточку могли перерисовать или ленту сменить — тогда ничего не делаем.
+    if (!img.isConnected || img.dataset.fallbackDone !== '1') return;
+    const real = img.dataset.realSrc;
+    if (!real) return;
+    const probe = new Image();
+    probe.onload = () => {
+      if (!img.isConnected || img.dataset.fallbackDone !== '1') return;
+      img.classList.remove('ph');
+      img.removeAttribute('data-fallback');
+      img.removeAttribute('data-fallback-done');
+      img.src = real;
+    };
+    probe.onerror = () => scheduleThumbRetry(img, attempt + 1);
+    // Свой параметр: браузер не должен отдать закэшированный неудачный ответ.
+    probe.src = real + (real.includes('?') ? '&' : '?') + 'retry=' + (attempt + 1);
+  }, delay);
+}
+
 function fallbackThumbs(root) {
   for (const img of root.querySelectorAll('img.a-thumb[data-fallback]')) {
     if (img.dataset.fallbackDone === '1') continue;
@@ -2137,8 +2166,11 @@ function fallbackThumbs(root) {
     const swap = () => {
       if (img.dataset.fallbackDone === '1') return;
       img.dataset.fallbackDone = '1';
+      // Запоминаем настоящий адрес: по нему будем пробовать снова.
+      img.dataset.realSrc = img.dataset.realSrc || img.currentSrc || img.src;
       img.classList.add('ph');
       img.src = fallback;
+      scheduleThumbRetry(img);
     };
     if (img.complete && img.naturalWidth === 0) swap();
     else img.addEventListener('error', swap, { once: true });
@@ -5575,7 +5607,7 @@ async function start() {
   hideLoader();                           // данные пришли — снимаем затемнение
 }
 
-if (DEBUG) window.__rssDebug = { state, heldItems, commentIndent, commentShift, commentHighlightHoldMs, itemsOfView, visibleItems, renderList, renderToolbar, renderSidebar, updateFooterStats, ensureBodiesNeeded, expandItem, loadData, rememberData, render, viewKey, markCommentsSeen, commentHighlightHold, bodyHtml, sanitize, imageSrc, setupEmbeds, safeHttpUrl };
+if (DEBUG) window.__rssDebug = { state, heldItems, commentIndent, commentShift, commentHighlightHoldMs, fallbackThumbs, scheduleThumbRetry, itemsOfView, visibleItems, renderList, renderToolbar, renderSidebar, updateFooterStats, ensureBodiesNeeded, expandItem, loadData, rememberData, render, viewKey, markCommentsSeen, commentHighlightHold, bodyHtml, sanitize, imageSrc, setupEmbeds, safeHttpUrl };
 
 start();
 let pollTimer = null;              // таймер опроса сервера (перепланируется сам)
