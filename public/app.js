@@ -117,6 +117,7 @@ const state = {
     // дата по убыванию, только непрочитанные, отметка при прокрутке.
     theme: 'dark', paletteDark: 'graphite', paletteLight: 'day', background: 'palette', density: 'compact', thumbs: true,
     fontTree: '13px', fontArticle: '14.5px', fontExcerpt: '14.5px', fontFamily: 'system', lineHeight: 'normal',
+    commentIndent: 20,                     // сдвиг ответов в комментариях, px (0…100, шаг 10)
     borders: true,
   tint: 'interface',                      // 'interface' — акцент на фоне ленты, 'articles' — на панели и карточках
     uiScale: 1,                            // размер системных надписей и диалогов
@@ -274,6 +275,31 @@ const FONT_TREE_SIZES = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
 const FONT_TEXT_SIZES = [10, 11, 12, 13, 14, 14.5, 15, 16, 17, 18, 19, 20, 22, 24];
 
 /** Приводит размер шрифта к ближайшему допустимому и возвращает «NNpx». */
+/** Отступ ответов в комментариях: 0…100 px, шаг 10. Меняется на этом устройстве. */
+function commentIndent() {
+  const value = Math.round((Number(state.prefs.commentIndent) || 0) / 10) * 10;
+  return Math.min(100, Math.max(0, value));
+}
+
+/** Отступ внутри ветки: рамка 2 px + поле 10 px у родительского комментария. */
+const COMMENT_STEP = 12;
+
+/**
+ * Сдвиг ответа относительно первого уровня. Все ответы (любой глубины) стоят
+ * на одном отступе: иначе на длинных ветках текст уезжает вправо за экран.
+ * Родитель добавляет рамку и поле, поэтому у второго уровня их компенсируем.
+ */
+function commentShift(depth) {
+  if (!depth) return 0;
+  return depth === 1 ? commentIndent() - COMMENT_STEP : -COMMENT_STEP;
+}
+
+/** Приводит выбор из списка к допустимому значению: 0…100, шаг 10. */
+function commentIndentValue(value) {
+  const rounded = Math.round((Number(value) || 0) / 10) * 10;
+  return Math.min(100, Math.max(0, rounded));
+}
+
 function snapFontSize(value, allowed, fallback) {
   const size = parseFloat(fontPx(value, fallback));
   if (!Number.isFinite(size)) return fallback;
@@ -1449,7 +1475,7 @@ function commentsHtml(item) {
     <!-- Отступ у всех веток одинаковый: раньше он рос с глубиной, и на
     длинных ветках текст уезжал вправо почти за экран. Кто кому отвечает, видно
     по порядку и линиям слева. -->
-    <div class="comment${isNew ? ' is-new' : ''}" data-comment-id="${esc(String(node.id))}"${isNew ? ` data-comment-new="${esc(String(node.id))}"` : ''}>
+    <div class="comment${isNew ? ' is-new' : ''}" data-comment-id="${esc(String(node.id))}" style="margin-left:${commentShift(node.depth)}px"${isNew ? ` data-comment-new="${esc(String(node.id))}"` : ''}>
       <div class="comment-head">
         <span class="comment-author">${esc(node.author)}</span>
         <span>${esc(timeAgo(node.date))}</span>
@@ -4346,6 +4372,7 @@ function fillSettingsForm() {
     return `${Math.round(n < 6 ? n * 13 : n)}px`;   // старые значения хранились множителем
   })();
   setSelectValue($('#set-ui-scale'), uiScaleAsPx);
+  setSelectValue($('#set-comment-indent'), String(commentIndent()));
   setFontSelect($('#set-font-article'), state.prefs.fontArticle);
   setFontSelect($('#set-font-excerpt'), state.prefs.fontExcerpt);
   setSelectValue($('#set-read-mode'), readMode());
@@ -4512,6 +4539,11 @@ $('#set-font-tree').addEventListener('change', (e) => { state.prefs.fontTree = e
     state.prefs.uiScale = Math.max(0.7, Math.min(2, (Number.parseFloat(String(e.target.value)) || 13) / 13));
     savePrefs();
     applyVisualPrefs();
+  });
+$('#set-comment-indent').addEventListener('change', (e) => {
+    state.prefs.commentIndent = commentIndentValue(Number(e.target.value));
+    savePrefs();
+    renderList();          // отступ виден сразу, без перезагрузки
   });
 $('#set-font-article').addEventListener('change', (e) => { state.prefs.fontArticle = e.target.value; savePrefs(); applyVisualPrefs(); });
 $('#set-font-excerpt').addEventListener('change', (e) => { state.prefs.fontExcerpt = e.target.value; savePrefs(); applyVisualPrefs(); });
@@ -5492,7 +5524,7 @@ async function start() {
   hideLoader();                           // данные пришли — снимаем затемнение
 }
 
-if (DEBUG) window.__rssDebug = { state, heldItems, itemsOfView, visibleItems, renderList, renderToolbar, renderSidebar, updateFooterStats, ensureBodiesNeeded, expandItem, loadData, rememberData, render, viewKey, markCommentsSeen, commentHighlightHold, bodyHtml, sanitize, imageSrc, setupEmbeds, safeHttpUrl };
+if (DEBUG) window.__rssDebug = { state, heldItems, commentIndent, commentShift, itemsOfView, visibleItems, renderList, renderToolbar, renderSidebar, updateFooterStats, ensureBodiesNeeded, expandItem, loadData, rememberData, render, viewKey, markCommentsSeen, commentHighlightHold, bodyHtml, sanitize, imageSrc, setupEmbeds, safeHttpUrl };
 
 start();
 let pollTimer = null;              // таймер опроса сервера (перепланируется сам)
