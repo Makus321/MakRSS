@@ -48,7 +48,7 @@ import {
 } from './lib/telegram.mjs';
 import { Store } from './lib/store.mjs';
 import { safeFetch, SsrfError, finalUrlOf } from './lib/net-guard.mjs';
-import { safeImageType, safeVideoType, NOSNIFF } from './lib/media-types.mjs';
+import { safeImageType, safeVideoType, looksLikeSvg, sanitizeSvg, NOSNIFF } from './lib/media-types.mjs';
 import { handleFever } from './lib/fever.mjs';
 import { commentsProviderFor } from './lib/comments.mjs';
 import { fetchMostReading, isMostReadingFresh, mergeMostReading, refreshTtlMs } from './lib/habr-now.mjs';
@@ -2434,6 +2434,19 @@ async function serveThumb(req, res, url) {
   } catch { /* ещё не сжимали */ }
   try {
     const data = await readFile(file);
+    // В кэше мог оказаться SVG (в том числе под старым именем .jpg): тип по
+    // расширению в этом случае врёт, и браузер картинку не показывал.
+    if (looksLikeSvg('', '', data)) {
+      const svg = sanitizeSvg(data.toString('utf8'));
+      res.writeHead(200, {
+        'content-type': 'image/svg+xml; charset=utf-8',
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+        'cache-control': 'private, max-age=604800',
+        ...NOSNIFF,
+      });
+      res.end(svg);
+      return;
+    }
     res.writeHead(200, { 'content-type': MEDIA_TYPES[path.extname(file).toLowerCase()] ?? 'image/jpeg', 'cache-control': 'private, max-age=604800', ...NOSNIFF });
     res.end(data);
     return;
@@ -2498,7 +2511,10 @@ const IMG_MAX_BYTES = 12 * 1024 * 1024;
 function imageFileFor(source) {
   let ext = '.jpg';
   try {
-    const match = new URL(source).pathname.match(THUMB_EXT);
+    const pathname = new URL(source).pathname;
+    // SVG храним с его расширением: иначе тип по имени файла врал (image/jpeg).
+    if (/.svg$/i.test(pathname)) ext = '.svg';
+    const match = pathname.match(THUMB_EXT);
     if (match) ext = `.${match[1].toLowerCase().replace('jpeg', 'jpg')}`;
   } catch { /* оставляем по умолчанию */ }
   return path.join(MEDIA_DIR, `img-${createHash('sha1').update(source).digest('hex').slice(0, 24)}${ext}`);
@@ -2710,9 +2726,27 @@ async function serveImage(req, res, url) {
       signal: AbortSignal.timeout(20000),
     });
     const type = String(response.headers.get('content-type') ?? '');
-    if (!response.ok || !type.startsWith('image/')) throw new Error(`ответ ${response.status}`);
+    // SVG некоторые сайты отдают как application/octet-stream: раньше такая
+    // картинка считалась «не картинкой» и не показывалась вовсе.
+    const svgSource = looksLikeSvg(type, source, null) || /\.svg(?:$|[?#])/i.test(source);
+    if (!response.ok || (!type.startsWith('image/') && !svgSource)) throw new Error(`ответ ${response.status}`);
     const buffer = await readLimited(response, IMG_MAX_BYTES, 'картинка');
     await mkdir(MEDIA_DIR, { recursive: true });
+    if (svgSource || looksLikeSvg(type, source, buffer)) {
+      const svg = sanitizeSvg(buffer.toString('utf8'));
+      await writeFile(file, Buffer.from(svg, 'utf8')).catch(() => {});
+      pruneMediaCache().catch(() => {});
+      res.writeHead(200, {
+        'content-type': 'image/svg+xml; charset=utf-8',
+        // Скрипты и внешние ресурсы внутри SVG запрещены: даже если открыть
+        // файл напрямую, выполнить код он не сможет.
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+        'cache-control': 'private, max-age=604800',
+        ...NOSNIFF,
+      });
+      res.end(svg);
+      return;
+    }
     await writeFile(file, buffer).catch(() => {});
     pruneMediaCache().catch(() => {});
     const webp = await compressToWebp(buffer, file);
