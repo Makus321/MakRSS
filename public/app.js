@@ -3370,18 +3370,17 @@ const goNextItem = (id) => goRelative(id, 1);
  * Не получилось — говорим об этом и оставляем ссылку на пост в канале.
  */
 function playVideo(button) {
-  const source = button.dataset.video;
-  if (!source) return;
-  // Нажали «посмотреть видео» — пост считается прочитанным. Отмечаем точечно,
-  // без перерисовки списка, иначе плеер тут же пропал бы вместе с карточкой.
+  const source = String(button.dataset.video || '').trim();
+  const block = button.closest('.a-video') ?? button.parentElement;
+  if (!source) {
+    // Раньше здесь был тихий return: кнопка нажималась, и ничего не происходило.
+    if (block) block.innerHTML = '<div class="a-note">У этой записи нет ссылки на видео.</div>';
+    return;
+  }
   const article = button.closest('.article[data-item]');
   const id = article?.dataset.item;
-  if (id) {
-    // Нажали осознанно — снимаем защиту от повторов и отмечаем прочитанным.
-    markedRecently.delete(id);
-    markReadOnce(id, true);
-  }
-  const block = button.closest('.a-video') ?? button.parentElement;
+  // Сначала плеер, потом отметка «прочитано»: если отметка почему-то упадёт,
+  // видео всё равно появится. Отметка помечена silent — список не перерисовывается.
   const player = document.createElement('video');
   player.controls = true;
   player.autoplay = true;
@@ -3390,9 +3389,13 @@ function playVideo(button) {
   player.className = 'a-video-player';
   player.src = `/api/video?u=${encodeURIComponent(source)}`;
   player.addEventListener('error', () => {
-    block.innerHTML = '<div class="a-note">Видео не открылось — посмотрите его в самом канале.</div>';
+    if (block) block.innerHTML = '<div class="a-note">Видео не открылось — посмотрите его в самом канале.</div>';
   });
   if (block) block.replaceChildren(player);
+  if (id) {
+    markedRecently.delete(id);
+    try { markReadOnce(id, true); } catch { /* отметка не должна ломать плеер */ }
+  }
 }
 
 /** Обновляет только вид звёздочки: статус и иконку, без перерисовки списка. */
