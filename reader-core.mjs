@@ -2713,6 +2713,19 @@ async function serveImage(req, res, url) {
   } catch { /* webp ещё нет */ }
   try {
     const data = await readFile(file);
+    // SVG в кэше мог сохраниться под старым именем .jpg: отдаём его правильным
+    // типом и заодно чистим от скриптов (старые записи писались как есть).
+    if (looksLikeSvg('', '', data)) {
+      const svg = sanitizeSvg(data.toString('utf8'));
+      res.writeHead(200, {
+        'content-type': 'image/svg+xml; charset=utf-8',
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+        'cache-control': 'private, max-age=604800',
+        ...NOSNIFF,
+      });
+      res.end(svg);
+      return;
+    }
     res.writeHead(200, { 'content-type': MEDIA_TYPES[path.extname(file).toLowerCase()] ?? 'image/jpeg', 'cache-control': 'private, max-age=604800', ...NOSNIFF });
     res.end(data);
     return;
