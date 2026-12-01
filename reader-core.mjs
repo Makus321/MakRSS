@@ -2512,7 +2512,7 @@ async function serveThumb(req, res, url) {
     pruneMediaCache().catch(() => {});
     if (small) {
       // compressToWebp уже сохранил файл атомарным переименованием — второй раз не пишем.
-      res.writeHead(200, { 'content-type': 'image/webp', 'cache-control': 'private, max-age=604800' });
+      res.writeHead(200, { 'content-type': 'image/webp', 'cache-control': 'private, max-age=604800', ...NOSNIFF });
       res.end(small);
       return;
     }
@@ -2538,8 +2538,9 @@ async function serveThumb(req, res, url) {
       });
       return res.end();
     }
-    res.writeHead(302, { location: source, 'cache-control': 'no-store' });
-    res.end();
+    // Редирект на произвольный адрес из статьи — открытый редирект со своего
+    // домена. Отвечаем отказом: клиент покажет иконку ленты на месте превью.
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', ...NOSNIFF }).end('миниатюра недоступна');
   }
 }
 
@@ -2555,7 +2556,7 @@ function imageFileFor(source) {
   try {
     const pathname = new URL(source).pathname;
     // SVG храним с его расширением: иначе тип по имени файла врал (image/jpeg).
-    if (/.svg$/i.test(pathname)) ext = '.svg';
+    if (/\.svg$/i.test(pathname)) ext = '.svg';
     const match = pathname.match(THUMB_EXT);
     if (match) ext = `.${match[1].toLowerCase().replace('jpeg', 'jpg')}`;
   } catch { /* оставляем по умолчанию */ }
@@ -2807,7 +2808,7 @@ async function serveImage(req, res, url) {
     const webp = await compressToWebp(buffer, file);
     if (webp) {
       // Файл .webp уже сохранён внутри compressToWebp атомарным переименованием.
-      res.writeHead(200, { 'content-type': 'image/webp', 'cache-control': 'private, max-age=604800' });
+      res.writeHead(200, { 'content-type': 'image/webp', 'cache-control': 'private, max-age=604800', ...NOSNIFF });
       res.end(webp);
       return;
     }

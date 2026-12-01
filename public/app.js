@@ -2031,6 +2031,21 @@ let activeMeta = { id: null, scrollTop: -1 };
  * и терять его из-за фонового обновления нельзя. Дерево и плашка «Новых статей»
  * при этом обновляются: по ним видно, что пора пересобрать ленту вручную.
  */
+/** Карточку сейчас читают (выбрана или раскрыта): фоном её не трогаем. */
+function cardInFocus(id) {
+  if (state.selectedId === id) return true;
+  const item = state.data.items.find((i) => i.id === id);
+  return Boolean(item && isExpanded(item));
+}
+
+/**
+ * Заморозка ленты относится к СОСТАВУ списка: пока человек читает, новые статьи
+ * не вставляются и порядок не меняется. Точечные фоновые обновления уже
+ * показанных карточек (счётчики комментариев, обложки) при этом нужны — без них
+ * данные на экране замирали до перезагрузки. Карточку, которую читают, не трогаем.
+ */
+const backgroundBlocked = (id) => state.listFrozen && cardInFocus(id);
+
 function listSelectionActive() {
   const sel = window.getSelection?.();
   if (!sel || !sel.rangeCount || sel.isCollapsed) return false;
@@ -2333,9 +2348,9 @@ async function pumpCoverQueue() {
  */
 function patchComments(id, { background = false } = {}) {
   if (listSelectionActive()) return false;   // внутри ленты выделение — не трогаем
-  // Фоновые обновления (счётчики, обложки, события) не трогают карточки, пока
-  // человек стоит на ленте: состав и вид меняются только по его действию.
-  if (background && state.listFrozen) return false;
+  // Фоновые обновления (счётчики, обложки, события) применяем к показанным
+  // карточкам: человек читает, и данные на экране не должны замирать.
+  if (background && backgroundBlocked(id)) return false;
   const row = document.querySelector(`#list .article[data-item="${cssId(id)}"]`);
   const item = state.data.items.find((i) => i.id === id);
   if (!row || !item) return false;
@@ -2371,8 +2386,8 @@ function patchComments(id, { background = false } = {}) {
 
 function patchCard(id, { background = false } = {}) {
   if (listSelectionActive()) return false;   // внутри ленты выделение — не трогаем
-  // То же для карточки: фоновый вызов при замороженной ленте не применяем.
-  if (background && state.listFrozen) return false;
+  // То же для карточки: при замороженной ленте не трогаем только ту, которую читают.
+  if (background && backgroundBlocked(id)) return false;
   const row = document.querySelector(`#list .article[data-item="${cssId(id)}"]`);
   const item = state.data.items.find((i) => i.id === id);
   if (!row || !item) return false;
@@ -5325,7 +5340,14 @@ function startEvents() {
   document.addEventListener('error', (event) => {
     const img = event.target;
     if (!(img instanceof HTMLImageElement)) return;
-    if (img.dataset.thumb) { img.remove(); return; }
+    // Превью карточки с запасным адресом: подмену на иконку ленты и повторную
+    // загрузку делает fallbackThumbs(). Раньше обработчик удалял картинку раньше
+    // него (capture-фаза), и заглушка не появлялась вовсе.
+    if (img.dataset.thumb) {
+      if (img.dataset.fallback) return;
+      img.remove();
+      return;
+    }
     if (img.closest('#tree')) {
       const row = img.closest('[data-feed-row]');
       if (row?.dataset.feedRow) faviconFailed.add(row.dataset.feedRow);
