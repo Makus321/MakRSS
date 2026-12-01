@@ -5770,6 +5770,11 @@ updateCountdown();
 // ------------------------------------------------------------- санитайзер
 
 /** Убирает из HTML статьи всё опасное и починяет относительные ссылки. */
+// Классы, которые ставим мы сами: плеер, места под картинки, ряды картинок.
+// Разметку статьи сюда не пускаем — только эти имена.
+const OWN_CLASSES = new Set(['btn', 'primary', 'embed-box', 'embed-play', 'embed-alt',
+  'img-row', 'img-alone', 'img-slot', 'video-inline', 'a-video', 'img-load']);
+
 function sanitize(html, baseUrl, { slot = true } = {}) {
   if (!html) return '';
   const allowed = new Set(['A', 'P', 'BR', 'HR', 'DIV', 'SPAN', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'DEL', 'INS', 'CODE', 'PRE',
@@ -5915,6 +5920,14 @@ function sanitize(html, baseUrl, { slot = true } = {}) {
           // хостов проверялся здесь, и у статей mobile-review данные плеера
           // вырезались целиком — кнопка была, а по клику ничего не происходило.
           if (!safeHttpUrl(value)) el.removeAttribute(attr.name);
+          continue;
+        }
+        if (name === 'class') {
+          // class из статьи вырезаем, но свои (плеер, места под картинки) оставляем:
+          // без них «▶ Смотреть видео» превращалась в безымянную кнопку и не работала.
+          const keep = value.split(/\s+/).filter((token) => token && OWN_CLASSES.has(token));
+          if (keep.length) el.setAttribute('class', keep.join(' '));
+          else el.removeAttribute('class');
           continue;
         }
         if (['title', 'alt', 'colspan', 'rowspan', 'datetime'].includes(name)) continue;
