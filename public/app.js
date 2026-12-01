@@ -5600,7 +5600,12 @@ async function start() {
     state.session = session;
     if (session.user) state.settings.user = session.user;
     if (session.authRequired && !session.authenticated) { showLogin(); return; }
-  } catch { /* сервер недоступен */ }
+  } catch {
+    // Сервер недоступен (нет сети или он лежит): открываем свою страницу «нет
+    // связи» с кнопкой «Повторить». Иначе оставался вечный экран загрузки.
+    location.replace('/offline.html');
+    return;
+  }
   await loadSettings();
   await loadData();
   afterAuthInit();        // восстановить раздел и включить живые события

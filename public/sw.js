@@ -8,7 +8,7 @@
 //  3) картинки и видео — тоже в кэш, чтобы прочитанное открывалось без сети;
 //  4) всё остальное (вход, админка, Fever, действия) — только через сеть.
 
-const CACHE = 'rss-shell-v432';   // 195: оболочка перезабирается — иначе старый app.js живёт в кэше
+const CACHE = 'rss-shell-v433';   // 195: оболочка перезабирается — иначе старый app.js живёт в кэше
 // Кэш данных убран: «прогрев» статей никто не запрашивал, а кэш с
 // авторизованными данными оставался на диске после выхода.
 const MEDIA_CACHE = 'rss-media-v151';
@@ -17,6 +17,8 @@ const SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
+  // Страница «нет связи»: её отдаём, когда сервер недоступен.
+  '/offline.html',
   '/icon-192.png',
   '/icon-512.png',
   '/icon-maskable-512.png',
@@ -175,6 +177,11 @@ self.addEventListener('fetch', (event) => {
         }
         return fresh;
       } catch {
+        // Сервер недоступен: раньше браузер показывал свою страницу «сайт
+        // недоступен». Теперь отдаём свою — в оформлении читалки, с темой
+        // пользователя и кнопкой «Повторить».
+        const offline = await caches.match('/offline.html', { ignoreSearch: true });
+        if (offline) return offline;
         const shell = await caches.match('/index.html', { ignoreSearch: true }) ?? await caches.match('/', { ignoreSearch: true }) ?? await caches.match(request, { ignoreSearch: true });
         if (shell) return shell;
         throw new Error('нет сети и кэша');

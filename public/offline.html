@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Нет связи — Mak RSS Reader</title>
+<meta name="theme-color" content="#14161a">
+<link rel="icon" href="/icon-192.png">
+<style>
+  /* Тема берётся из настроек читалки: страница открывается service worker'ом,
+     когда сервер недоступен, и должна выглядеть как обычное приложение. */
+  :root {
+    --bg: #14161a; --panel: #1a1d23; --panel-2: #21252d; --line: #2b3039;
+    --text: #e6e8ec; --muted: #9aa3af; --accent: #f97316;
+  }
+  :root[data-theme="light"] {
+    --bg: #f5f6f8; --panel: #ffffff; --panel-2: #eef1f5; --line: #dde2e9;
+    --text: #1b1f27; --muted: #5d6775; --accent: #d9600c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px; -webkit-font-smoothing: antialiased;
+  }
+  .card {
+    width: min(420px, 100%); text-align: center;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+    padding: 28px 24px 24px; box-shadow: 0 18px 40px -22px rgba(0, 0, 0, .7);
+  }
+  .logo { width: 64px; height: 64px; border-radius: 16px; margin-bottom: 14px; }
+  h1 { font-size: 19px; margin: 0 0 8px; }
+  p { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0 0 18px; }
+  button {
+    width: 100%; min-height: 46px; font: inherit; font-size: 15px; font-weight: 600;
+    color: #fff; background: var(--accent); border: 0; border-radius: 10px; cursor: pointer;
+  }
+  button:disabled { opacity: .6; cursor: default; }
+  button:active { transform: translateY(1px); }
+  .status { margin-top: 12px; font-size: 12px; color: var(--muted); min-height: 16px; }
+  .hint { margin-top: 14px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+  <main class="card">
+    <img class="logo" src="/icon-192.png" alt="">
+    <h1>Нет связи с сервером</h1>
+    <p>Читалка не смогла подключиться. Проверьте интернет — как только связь появится, страница обновится сама.</p>
+    <button id="retry" type="button">Повторить</button>
+    <div class="status" id="status"></div>
+    <div class="hint">Открыто из кэша приложения. Статьи, которые уже были загружены, появятся после подключения.</div>
+  </main>
+<script>
+  // Тема из настроек читалки (они лежат в localStorage того же origin).
+  try {
+    const prefs = JSON.parse(localStorage.getItem('rss.prefs') || '{}');
+    const stored = prefs.theme;
+    const theme = stored === 'light' || stored === 'dark'
+      ? stored
+      : (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')
+      .setAttribute('content', theme === 'light' ? '#f5f6f8' : '#14161a');
+  } catch { /* остаёмся на тёмной теме */ }
+
+  const statusEl = document.getElementById('status');
+  const button = document.getElementById('retry');
+  let attempt = 0;
+  let timer = null;
+
+  const say = (text) => { statusEl.textContent = text || ''; };
+
+  async function check() {
+    attempt += 1;
+    say(attempt === 1 ? 'Проверяю связь…' : `Попытка ${attempt}: проверяю связь…`);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    try {
+      const res = await fetch('/api/session', { cache: 'no-store', signal: controller.signal });
+      clearTimeout(timeout);
+      if (res.ok) {
+        say('Связь есть — открываю читалку…');
+        location.replace('/');
+        return;
+      }
+      say('Сервер ответил ошибкой — попробую ещё раз');
+    } catch {
+      clearTimeout(timeout);
+      say('Связи пока нет — попробую снова через 10 секунд');
+    }
+    clearTimeout(timer);
+    timer = setTimeout(check, 10000);
+  }
+
+  button.addEventListener('click', () => {
+    clearTimeout(timer);
+    button.disabled = true;
+    check().finally(() => { button.disabled = false; });
+  });
+  window.addEventListener('online', () => {
+    clearTimeout(timer);
+    check();
+  });
+  // Первая проверка сразу: иногда сеть уже есть, а страница пришла из кэша.
+  setTimeout(check, 600);
+</script>
+</body>
+</html>
