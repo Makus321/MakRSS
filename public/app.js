@@ -1918,8 +1918,12 @@ function restoreView() {
 function articleNavHtml(item) {
   const kind = feedById(item.feedId)?.kind;
   const fetchable = Boolean(item.link) && kind !== 'telegram' && kind !== 'telegram-bot';
-  if (!fetchable || item.hasFull) return '';
-  return `<div class="a-nav"><button class="btn" data-fetch="${esc(item.id)}">Докачать текст</button></div>`;
+  if (!fetchable) return '';
+  // Текст на сайте мог измениться после нашего разбора: «Перечитать статью»
+  // заново скачивает страницу и заменяет сохранённое тело.
+  const label = item.hasFull ? 'Перечитать статью' : 'Докачать текст';
+  const attr = item.hasFull ? 'data-refetch' : 'data-fetch';
+  return `<div class="a-nav"><button class="btn" ${attr}="${esc(item.id)}">${label}</button></div>`;
 }
 
 /** Адрес картинки для списка: чужие картинки идут через наш кэш, свои — как есть. */
@@ -2995,11 +2999,14 @@ async function ensureBodiesNeeded(force = false) {
 // ------------------------------------------------------------------ докачка
 
 /** Догружает полный текст статьи со страницы. */
-async function fetchFull(id, silent = false) {
+async function fetchFull(id, silent = false, { refetch = false } = {}) {
   const item = state.data.items.find((i) => i.id === id);
   if (!item) return;
   const previous = state.bodies.get(id) ?? { content: '', fullHtml: '' };
-  state.bodies.set(id, { ...previous, note: 'Докачиваю текст со страницы статьи…' });
+  state.bodies.set(id, {
+    ...previous,
+    note: refetch ? 'Перечитываю статью со страницы…' : 'Докачиваю текст со страницы статьи…',
+  });
   if (!patchCard(id)) renderList();   // только эта карточка — без прыжка ленты
   try {
     // Кнопка «Докачать текст» просит сервер попробовать заново (force): иначе
@@ -3019,7 +3026,7 @@ async function fetchFull(id, silent = false) {
     // О неудаче говорим всегда: при раскрытии по клику (silent) текст раньше
     // просто не появлялся, и было непонятно, почему статья «не открывается».
     if (!res.ok) toast(`Не получилось получить текст: ${res.error ?? 'сайт не отдал статью'}`, true);
-    else if (!silent) toast('Полный текст докачан');
+    else if (!silent) toast(refetch ? 'Статья перечитана — текст и картинки обновлены' : 'Полный текст докачан');
   } catch (err) {
     // tried: true — чтобы автодокачка не повторяла один и тот же неудачный запрос
     // на каждой перерисовке; повтор будет по кнопке «Докачать текст».
@@ -3690,6 +3697,19 @@ $('#list').addEventListener('click', async (event) => {
   }
   const fetchBtn = event.target.closest('[data-fetch]');
   if (fetchBtn) { event.stopPropagation(); fetchFull(fetchBtn.dataset.fetch); return; }
+  // «Перечитать статью»: принудительно заново разбираем страницу, даже если
+  // сохранённый текст уже есть.
+  const refetchBtn = event.target.closest('[data-refetch]');
+  if (refetchBtn) {
+    event.stopPropagation();
+    if (refetchBtn.disabled) return;
+    refetchBtn.disabled = true;
+    fetchFull(refetchBtn.dataset.refetch, false, { refetch: true }).finally(() => {
+      const again = document.querySelector(`.article[data-item="${cssId(refetchBtn.dataset.refetch)}"] [data-refetch]`);
+      if (again) again.disabled = false;
+    });
+    return;
+  }
   // «К первому новому» — прокрутка сразу к earliest новому комментарию.
   const jumpNew = event.target.closest('[data-comments-jump]');
   if (jumpNew) {
