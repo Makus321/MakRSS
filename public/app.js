@@ -5814,7 +5814,10 @@ function sanitize(html, baseUrl, { slot = true } = {}) {
       const width = Number(el.getAttribute('width') ?? 0);
       const height = Number(el.getAttribute('height') ?? 0);
       const tracker = /(\/(share|pixel|pixel\.gif|counter|count|stat|stats|track|tracker|analytics|beacon|1x1)[\/._-]|(^|\/\/)(mc\.yandex|top-fwz1|tns-counter|www\.tns-counter|b\.scorecardresearch|px\.|counter\.|informer\.))/i;
-      if ((width > 0 && width <= 2) || (height > 0 && height <= 2) || tracker.test(src)) {
+      // Служебные превью-миниатюры (Хабрастураж: /r/w48/, /r/w60/): это не картинка
+      // статьи, а аватар в 48 px. В статье он давал пустую рамку «Не загрузилась».
+      const servicePreview = /\/r\/w(?:[1-9]\d?)0?\//i.test(src);
+      if ((width > 0 && width <= 2) || (height > 0 && height <= 2) || tracker.test(src) || servicePreview) {
         doomed.push(el);
         continue;
       }

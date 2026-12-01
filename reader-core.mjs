@@ -2054,14 +2054,17 @@ async function bodiesFor(ids) {
   // и в обычной ленте, и в подборке, а полный текст скачан только у одной копии.
   // Без этого вторая копия открывалась коротким анонсом с одной картинкой.
   let linkIndex = null;
+  // Ключ без хвоста «?utm_source=…»: одна и та же статья приходит из ленты
+  // с метками, и linkKey с query не совпадал у копий — тело дубликата не находилось.
+  const plainKey = (url) => linkKey(String(url ?? '').split('#')[0].split('?')[0]);
   const twinBody = async (feedId, item) => {
-    const key = linkKey(item.link);
+    const key = plainKey(item.link);
     if (!key) return null;
     if (!linkIndex) {
       linkIndex = new Map();
       for (const [fid, list] of Object.entries(db.items)) {
         for (const other of list) {
-          const otherKey = linkKey(other.link);
+          const otherKey = plainKey(other.link);
           if (!otherKey) continue;
           if (!linkIndex.has(otherKey)) linkIndex.set(otherKey, []);
           linkIndex.get(otherKey).push({ feedId: fid, item: other });
