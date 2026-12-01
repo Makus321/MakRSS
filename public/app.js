@@ -2956,7 +2956,14 @@ async function ensureBodiesNeeded(force = false) {
         .filter((item) => isExpanded(item) && item.link && !item.hasFull)
         .filter((item) => {
           const body = state.bodies.get(item.id);
-          return !body?.tried && !body?.fullHtml && !body?.content;
+          if (body?.tried || body?.fullHtml) return false;
+          // У Telegram текст поста и есть полный текст. У обычных лент «content»
+          // — это короткий анонс из ленты: если считать его полным текстом,
+          // статья открывалась парой абзацев и одной картинкой из анонса,
+          // а остальные изображения не подгружались вовсе.
+          const kind = feedById(item.feedId)?.kind ?? '';
+          if (kind === 'telegram' || kind === 'telegram-bot') return !body?.content;
+          return true;
         })
         .slice(0, 3);
       for (const item of missing) {
@@ -5612,7 +5619,7 @@ async function start() {
   hideLoader();                           // данные пришли — снимаем затемнение
 }
 
-if (DEBUG) window.__rssDebug = { state, heldItems, commentIndent, commentShift, commentHighlightHoldMs, fallbackThumbs, scheduleThumbRetry, itemsOfView, visibleItems, renderList, renderToolbar, renderSidebar, updateFooterStats, ensureBodiesNeeded, expandItem, loadData, rememberData, render, viewKey, markCommentsSeen, commentHighlightHold, bodyHtml, sanitize, imageSrc, setupEmbeds, safeHttpUrl };
+if (DEBUG) window.__rssDebug = { state, heldItems, commentIndent, commentShift, commentHighlightHoldMs, fallbackThumbs, scheduleThumbRetry, slotifyImages, setupImageSlots, loadSlotImage, itemsOfView, visibleItems, renderList, renderToolbar, renderSidebar, updateFooterStats, ensureBodiesNeeded, expandItem, loadData, rememberData, render, viewKey, markCommentsSeen, commentHighlightHold, bodyHtml, sanitize, imageSrc, setupEmbeds, safeHttpUrl };
 
 start();
 let pollTimer = null;              // таймер опроса сервера (перепланируется сам)

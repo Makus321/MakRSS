@@ -2050,11 +2050,43 @@ async function bodiesFor(ids) {
     if (!byFeed.has(found.feed.id)) byFeed.set(found.feed.id, []);
     byFeed.get(found.feed.id).push(found.item);
   }
+  // Индекс «ссылка → все её копии в разных лентах»: одна и та же статья лежит
+  // и в обычной ленте, и в подборке, а полный текст скачан только у одной копии.
+  // Без этого вторая копия открывалась коротким анонсом с одной картинкой.
+  let linkIndex = null;
+  const twinBody = async (feedId, item) => {
+    const key = linkKey(item.link);
+    if (!key) return null;
+    if (!linkIndex) {
+      linkIndex = new Map();
+      for (const [fid, list] of Object.entries(db.items)) {
+        for (const other of list) {
+          const otherKey = linkKey(other.link);
+          if (!otherKey) continue;
+          if (!linkIndex.has(otherKey)) linkIndex.set(otherKey, []);
+          linkIndex.get(otherKey).push({ feedId: fid, item: other });
+        }
+      }
+    }
+    for (const candidate of linkIndex.get(key) ?? []) {
+      if (candidate.feedId === feedId && candidate.item.id === item.id) continue;
+      const twin = (await store.body(candidate.feedId, candidate.item.id)) ?? {};
+      if (!twin.fullHtml || Number(twin.bodyVersion ?? 1) < BODY_VERSION) continue;
+      await store.setBody(feedId, item.id, { ...twin });
+      return { ...twin };
+    }
+    return null;
+  };
   let enrichBudget = 2;      // не больше двух дозагрузок за один запрос
   for (const [feedId, items] of byFeed) {
     const feed = feedById(feedId);
     for (const item of items) {
       let body = (await store.body(feedId, item.id)) ?? {};
+      // Текст есть у копии в другой ленте — берём его, не докачивая страницу заново.
+      if (!body.fullHtml && item.link) {
+        const twin = await twinBody(feedId, item).catch(() => null);
+        if (twin) body = twin;
+      }
       // Пост Telegram, у которого нет ни текста, ни картинок: забираем содержимое
       // со страницы встраивания прямо при открытии (такие посты уже ушли со
       // страницы канала, обычный разбор их не видит).
