@@ -737,9 +737,16 @@ body.dragging .tree-tail { display: flex; }
 .a-comments .note { color: var(--muted); font-size: var(--fs-12); }
 .a-comments-list { margin-top: 10px; }
 .comment { border-left: 2px solid var(--line); padding: 6px 0 6px 10px; margin: 8px 0;
+  /* Отступ ветки: у вложенных комментариев он компенсируется (см. ниже), поэтому
+     все уровни стоят на одной линии. */
+  --comment-indent: 12px;
   /* Плавное снятие подсветки «нового»: она гаснет за 0.6 с, а не рывком. */
   transition: background-color .6s ease, border-left-color .6s ease; }
 .comment:hover { border-left-color: var(--accent); }
+/* Вложенные ветки не уезжают вправо: компенсируем отступ родителя (2px рамки +
+   10px padding = 12px), поэтому глубина не сдвигает текст. Кто кому отвечает,
+   видно по порядку и линиям слева. */
+.comment .comment { margin-left: calc(-1 * var(--comment-indent)); }
 /* Новый комментарий (пришёл после отметки «дочитано»): цветная полоса слева,
    лёгкий фон и метка. Старые остаются как были — видно, кто кому отвечает. */
 .comment.is-new {
