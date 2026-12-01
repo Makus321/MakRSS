@@ -30,8 +30,8 @@ test('данные плеера проверяются по схеме, хост
   // Раньше здесь же проверялся PLAYER_HOSTS, и у статей mobile-review данные
   // плеера вырезались целиком: кнопка была, а по клику ничего не происходило.
   assert.ok(!block.includes('PLAYER_HOSTS.test'), 'хостинг снова проверяется в санитайзере — кнопка перестанет работать');
-  const setup = app.slice(app.indexOf('function setupEmbeds'));
-  assert.ok(setup.includes('PLAYER_HOSTS.test'), 'в setupEmbeds нет проверки хостинга');
+  const open = app.slice(app.indexOf('function openEmbed'), app.indexOf('function setupEmbeds'));
+  assert.ok(open.includes('PLAYER_HOSTS.test'), 'в openEmbed нет проверки хостинга');
 });
 
 test('класс плеера ставится после очистки разметки', () => {

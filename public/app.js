@@ -1276,39 +1276,44 @@ function safeHttpUrl(value, base) {
   }
 }
 
-function setupEmbeds(root = document) {
-  for (const box of root.querySelectorAll('.embed-box[data-rss-embed]')) {
-    if (box.dataset.ready) continue;
-    box.dataset.ready = '1';
-    box.addEventListener('click', (event) => {
-      if (!event.target.closest('.embed-play')) return;
-      // Адрес мог прийти из статьи: пускаем только https и только известные плееры,
-      // иначе «Смотреть здесь» подставляло iframe с произвольным адресом.
-      const src = safeHttpUrl(box.dataset.rssEmbed || '');
-      if (!src) { box.remove(); return; }
-      if (!PLAYER_HOSTS.test(new URL(src).hostname)) {
-        box.replaceChildren();
-        const link = document.createElement('a');
-        link.className = 'embed-alt';
-        link.href = src;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.textContent = 'Открыть на сайте';
-        box.append(link);
-        return;
-      }
-      const frame = document.createElement('iframe');
-      frame.src = src;
-      frame.loading = 'lazy';
-      frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
-      frame.allowFullscreen = true;
-      // Плеер — чужая страница: пустой referrer, но БЕЗ sandbox. С песочницей
-      // YouTube и VK отказывались играть: «видео недоступно» при живом ролике.
-      frame.setAttribute('referrerpolicy', 'no-referrer');
-      frame.className = 'embed-frame';
-      box.replaceChildren(frame);
-    });
+/**
+ * Открывает плеер в боксе: знакомый хостинг — iframe, незнакомый — ссылка.
+ * Вынесено отдельно, чтобы клик обрабатывался делегированием (см. обработчик
+ * списка): раньше слушатель вешался на сам бокс, и если его не успели навесить,
+ * кнопка не реагировала вовсе.
+ */
+function openEmbed(box) {
+  if (!box) return;
+  // Адрес мог прийти из статьи: пускаем только http(s), а хостинг сверяем со
+  // списком плееров — иначе «Смотреть здесь» подставляло бы чужой iframe.
+  const src = safeHttpUrl(box.dataset.rssEmbed || '');
+  if (!src) { box.remove(); return; }
+  if (!PLAYER_HOSTS.test(new URL(src).hostname)) {
+    box.replaceChildren();
+    const link = document.createElement('a');
+    link.className = 'embed-alt';
+    link.href = src;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = 'Открыть на сайте';
+    box.append(link);
+    return;
   }
+  const frame = document.createElement('iframe');
+  frame.src = src;
+  frame.loading = 'lazy';
+  frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+  frame.allowFullscreen = true;
+  // Плеер — чужая страница: пустой referrer, но БЕЗ sandbox. С песочницей
+  // YouTube и VK отказывались играть: «видео недоступно» при живом ролике.
+  frame.setAttribute('referrerpolicy', 'no-referrer');
+  frame.className = 'embed-frame';
+  box.replaceChildren(frame);
+}
+
+/** Помечает боксы плееров готовыми. Сама обработка — в делегированном клике. */
+function setupEmbeds(root = document) {
+  for (const box of root.querySelectorAll('.embed-box[data-rss-embed]')) box.dataset.ready = '1';
 }
 
 /**
@@ -3699,6 +3704,15 @@ $('#list').addEventListener('click', async (event) => {
   if (star) { toggleStar(star.dataset.star, event); return; }
   const shareBtn = event.target.closest('[data-share]');
   if (shareBtn) { shareItem(shareBtn.dataset.share); return; }
+  // Плеер внутри статьи: клик обрабатываем здесь, а не на самом боксе —
+  // так кнопка работает всегда, даже если бокс отрисовался позже.
+  const embedBtn = event.target.closest('.embed-play');
+  if (embedBtn) {
+    event.preventDefault();
+    event.stopPropagation();
+    openEmbed(embedBtn.closest('[data-rss-embed]'));
+    return;
+  }
   const videoBtn = event.target.closest('[data-video]');
   if (videoBtn) { event.stopPropagation(); playVideo(videoBtn); return; }
   const readBtn = event.target.closest('[data-read]');
