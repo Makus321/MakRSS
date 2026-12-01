@@ -402,6 +402,8 @@ const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify(state.pref
 // и перезагружает приложение. Нужен, когда в ленте остаются «мёртвые» карточки.
 const resetRequested = new URLSearchParams(location.search).get('reset') === '1';
 if (resetRequested) {
+  // Пока чистим кэши, приложение не должно начинать загрузку: раньше оно
+  // успевало запросить данные и записать их в кэш, который мы только что убрали.
   (async () => {
     try {
       for (const name of await caches.keys()) await caches.delete(name);
@@ -661,6 +663,9 @@ async function fetchView({ reset = false } = {}) {
 }
 
 async function fetchViewInner(offset, reset) {
+  // Вид мог смениться, пока шёл запрос: раньше чужой ответ перезаписывал
+  // state.data и в ленте оказывались статьи прошлого раздела.
+  const mySeq = viewSeq;
   const query = new URLSearchParams({
     view: viewParam(),
     limit: String(PAGE_SIZE),
@@ -675,6 +680,7 @@ async function fetchViewInner(offset, reset) {
   } catch {
     return false;
   }
+  if (mySeq !== viewSeq) return false;          // пока грузили, открыли другой раздел
   if (!payload || !Array.isArray(payload.items)) return false;
 
   const items = reset ? [] : [...(state.data.items ?? [])];
@@ -5113,7 +5119,12 @@ async function pullNewItems() {
     return 0;
   }
 }
+let loadSeq = 0;
+
 async function loadData({ poll = false } = {}) {
+  // Параллельные вызовы (опрос, прокрутка, смена раздела) применяли ответы в
+  // произвольном порядке: старый ответ мог лечь поверх нового.
+  const myRun = (loadSeq += 1);
   try {
     if (PAGED_DATA) {
       if (poll && state.revision) {
@@ -5129,7 +5140,7 @@ async function loadData({ poll = false } = {}) {
         }
       }
       const ok = await fetchView({ reset: true });
-      if (!ok) return;
+      if (!ok || myRun !== loadSeq) return;
       render();
       flushPendingReads();
       return;
@@ -5138,6 +5149,7 @@ async function loadData({ poll = false } = {}) {
     let payload;                               // сбой загрузки списка видно в подвале
     try {
       payload = await api(`/api/data${query}`);
+      if (myRun !== loadSeq) return;           // этот ответ уже неактуален
       state.listError = '';
     } catch (err) {
       // Раньше сбой молча оставлял старую копию списка: в ленте висели карточки
@@ -5665,6 +5677,9 @@ function setupPwa() {
 }
 
 async function start() {
+  // Страница сброса (?reset=1) только чистит кэши и перезагружается: если она
+  // начнёт грузить данные, они снова попадут в кэш, который мы удаляем.
+  if (resetRequested) return;
   showLoader('Загружаю ленты…');   // пока данных нет, экран не должен пустовать
   loadPrefs();  // Параметры адреса: ?theme=light|dark|auto — удобно для ссылок и проверки вида.
   const params = new URLSearchParams(location.search);
@@ -5729,6 +5744,8 @@ let pollTimer = null;              // таймер опроса сервера (
   schedulePoll();
   setInterval(() => {
     if (feverMode()) return;                       // в Fever очередь не опрашиваем
+    // Без входа опрос бессмыслен: каждые 30 секунд уходил запрос и получал 401.
+    if (state.session?.authenticated === false) return;
     if (state.scrolling || document.hidden) return;
     if (state.data.fetching?.pending) { loadData({ poll: true }); renderQueueInfo(); }
   }, 30_000);
