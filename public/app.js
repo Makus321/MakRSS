@@ -1940,14 +1940,22 @@ function articleHtml(item) {
   // загрузить картинку напрямую — без этого карточка оставалась совсем без картинки.
   // Миниатюра карточки идёт через /api/thumb: сервер отдаёт уменьшенный кадр,
   // иначе при листании качались полноразмерные фотографии.
-  const thumbSource = state.prefs.thumbs && item.image ? imageSrc(item) : '';
-  const thumb = thumbSource
-    ? `<img class="a-thumb" src="${esc(imageSrc(item))}" alt="" loading="lazy"
+  const thumbsOn = state.prefs.thumbs !== false;
+  const thumbSource = thumbsOn && item.image ? imageSrc(item) : '';
+  // Заглушка вместо картинки — иконка ленты, увеличенная до размера превью.
+  // Нужна, чтобы в виде «кратко + картинка» карточки шли ровным рядом, даже если
+  // картинок в статье нет или картинка ещё не загрузилась.
+  const iconSource = thumbsOn && item.feedId ? `/api/favicon?f=${encodeURIComponent(item.feedId)}` : '';
+  const showThumb = mode === 'compact-thumb' && Boolean(thumbSource || iconSource);
+  // У настоящей картинки иконка лежит фоном: пока кадр не пришёл, на его месте
+  // видна иконка ленты, а не пустая плашка.
+  const thumb = showThumb
+    ? `<img class="a-thumb${thumbSource ? '' : ' ph'}" src="${esc(thumbSource || iconSource)}" alt="" loading="lazy"
          referrerpolicy="no-referrer"
-        data-thumb="1">`
+        data-thumb="1"${thumbSource ? ` data-fallback="${esc(iconSource)}" style="background-image:url('${esc(iconSource)}')"` : ''}>`
     : '';
   // Картинка показывается только в «Кратко»: от этого зависит отступ текста слева.
-  const hasThumb = Boolean(thumb) && mode === 'compact-thumb';
+  const hasThumb = Boolean(thumb);
   // Заголовок — ссылка на оригинал: открывается в новой вкладке. Раскрытие — по краткому тексту.
   const title = item.link
     ? `<a href="${esc(item.link)}" target="_blank" rel="noopener noreferrer">${esc(item.title)}</a>`
@@ -2109,6 +2117,26 @@ function markWideRow(row, images) {
   const wide = images.some((img) => img.naturalWidth && img.naturalHeight
     && img.naturalWidth / img.naturalHeight >= 1.5);
   row.classList.toggle('wide', wide);
+}
+
+/**
+ * Превью, которое не загрузилось, заменяем иконкой ленты: пустая плашка выбивалась
+ * из ряда карточек. Иконка берётся из data-fallback, повторно не подставляется.
+ */
+function fallbackThumbs(root) {
+  for (const img of root.querySelectorAll('img.a-thumb[data-fallback]')) {
+    if (img.dataset.fallbackDone === '1') continue;
+    const fallback = img.dataset.fallback;
+    if (!fallback) continue;
+    const swap = () => {
+      if (img.dataset.fallbackDone === '1') return;
+      img.dataset.fallbackDone = '1';
+      img.classList.add('ph');
+      img.src = fallback;
+    };
+    if (img.complete && img.naturalWidth === 0) swap();
+    else img.addEventListener('error', swap, { once: true });
+  }
 }
 
 function holdImageSpace(root) {
@@ -2289,7 +2317,8 @@ function patchComments(id, { background = false } = {}) {
     try {
       setupImageSlots(after);
       markBrokenImages(after);
-      holdImageSpace(after);
+      fallbackThumbs(after);
+  holdImageSpace(after);
       layoutArticleImages(after);
       setupEmbeds(after);
     } catch { /* вёрстка уже могла измениться */ }
@@ -2428,6 +2457,7 @@ function renderList() {
   setupReadObservers();
   requestCommentCounts();
   fillViewport();          // если карточек меньше экрана — догружаем сразу
+  fallbackThumbs(listEl);  // битое превью заменяем иконкой ленты
   holdImageSpace(listEl);  // заглушки на месте ещё не загруженных картинок
   setupImageSlots(listEl); // места под картинки: автоподгрузка и кнопка на случай отказа
   markBrokenImages(listEl); // пустое место от не загрузившихся картинок

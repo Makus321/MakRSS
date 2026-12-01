@@ -1145,6 +1145,14 @@ body.logged-out #login-modal .modal-box { margin: 8vh auto 0; }
 /* Миниатюра всегда занимает своё место, даже пока грузится: иначе при подгрузке
    новых карточек список «прыгает» вниз. */
 .a-thumb { background: var(--panel-2); }
+/* Заглушка: иконка ленты увеличена ровно до размера превью и не обрезается.
+   Никакого padding в процентах: он считается от ширины контейнера и раздувал
+   плашку до квадрата вместо пропорций картинки. */
+.article.has-thumb .a-thumb.ph { object-fit: contain; padding: 0; background: var(--panel-2); }
+/* Настоящая картинка: пока кадр не пришёл, в её рамке видна иконка ленты. */
+.article.has-thumb .a-thumb[data-fallback] {
+  background-size: contain; background-position: center; background-repeat: no-repeat;
+}
 .new-row .note { flex: 1 1 auto; min-width: 0; }
 .new-row #new-show { margin-left: auto; }
 
