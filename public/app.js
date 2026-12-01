@@ -1302,8 +1302,8 @@ function setupEmbeds(root = document) {
       frame.loading = 'lazy';
       frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
       frame.allowFullscreen = true;
-      // Плеер — чужая страница: песочница и пустой referrer.
-      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups');
+      // Плеер — чужая страница: пустой referrer, но БЕЗ sandbox. С песочницей
+      // YouTube и VK отказывались играть: «видео недоступно» при живом ролике.
       frame.setAttribute('referrerpolicy', 'no-referrer');
       frame.className = 'embed-frame';
       box.replaceChildren(frame);

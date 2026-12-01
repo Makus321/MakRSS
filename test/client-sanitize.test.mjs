@@ -9,8 +9,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const app = readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
 
 test('атрибуты разбираются по белому списку, а не по чёрному', () => {
-  assert.ok(app.includes('const urlAttrs = name === \'href\''), 'нет разбора URL-атрибутов по тегам');
-  // Старый чёрный список с выживанием class/id/name не должен вернуться.
+  assert.ok(app.includes("const urlAttrs = name === 'href'"), 'нет разбора URL-атрибутов по тегам');
   assert.ok(!app.includes("if (name.startsWith('data-') && name !== 'data-rss-embed')"), 'вернулся чёрный список атрибутов');
 });
 
@@ -19,10 +18,10 @@ test('внутренние адреса ограничены известным�
   assert.ok(!app.includes("const internal = value.startsWith('/api/');"), 'вернулась проверка по префиксу /api/');
 });
 
-test('плеер открывается в песочнице и без referrer', () => {
-  const frame = app.indexOf("frame.setAttribute('sandbox'");
-  assert.ok(frame > 0, 'нет sandbox у плеера');
+test('плеер открывается без referrer и без песочницы', () => {
+  // sandbox ломал воспроизведение: YouTube и VK отдавали «видео недоступно».
   assert.ok(app.includes("frame.setAttribute('referrerpolicy', 'no-referrer')"), 'нет referrerpolicy');
+  assert.ok(!app.includes("frame.setAttribute('sandbox'"), 'sandbox вернулся и снова сломает плеер');
 });
 
 test('данные плеера проверяются по схеме и хостингу', () => {
