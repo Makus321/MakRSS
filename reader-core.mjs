@@ -454,6 +454,10 @@ async function httpGet(url, opts = {}) {
   try {
     return await httpGetOnce(url, opts);
   } catch (err) {
+    // Приватный адрес: повтор по https ничего не изменит — адрес останется
+    // приватным, а причина («адрес не разрешён») потерялась бы за попыткой
+    // перезапроса. Отдаём ошибку как есть.
+    if (err instanceof SsrfError || err?.name === 'SsrfError' || err?.code === 'SSRF') throw err;
     if (!/^http:\/\//i.test(url)) throw err;
     const secure = url.replace(/^http:\/\//i, 'https://');
     try {
@@ -461,7 +465,14 @@ async function httpGet(url, opts = {}) {
       log(`адрес ${url} не читается напрямую (${err.cause?.message ?? err.message}), используется https`);
       return { ...res, finalUrl: res.finalUrl || secure };
     } catch (err2) {
-      throw new Error(err2.cause?.message ?? err2.message ?? err.message);
+      // Тип и причину сохраняем: раньше наружу уходил только текст, и вызывающий
+      // код не мог отличить сетевую ошибку от таймаута или отказа DNS.
+      const wrapped = new Error(err2.cause?.message ?? err2.message ?? err.message);
+      wrapped.name = err2.name || err.name || 'Error';
+      wrapped.code = err2.code ?? err.code;
+      wrapped.cause = err2.cause ?? err.cause ?? err2;
+      if (err2.statusCode) wrapped.statusCode = err2.statusCode;
+      throw wrapped;
     }
   }
 }
