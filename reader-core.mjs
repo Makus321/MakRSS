@@ -3330,7 +3330,9 @@ async function api(req, res, url) {
         const merged = {
           ...body.comments,
           threads: [...(body.comments.threads ?? []), ...added],
-          count: Number(body.comments.count ?? 0) + more.count,
+          // Прибавляем именно добавленные комментарии: more.count описывает
+          // страницу, а не весь список, и счётчик раздувался.
+          count: Number(body.comments.count ?? 0) + added.length,
           page,
           // Продолжение есть только если страница принесла новые комментарии:
           // иначе кнопка «Загрузить далее» грузила те же самые.
@@ -3512,7 +3514,13 @@ async function api(req, res, url) {
     return json(res, 200, {
       ok: true,
       revision: db.revision,
-      counts: { all: allItems, unread: unreadExisting, starred: Object.keys(db.starred ?? {}).length },
+      // Избранное тоже считаем по существующим статьям: в db.starred остаются
+      // отметки удалённых, и счётчик показывал больше, чем есть в списке.
+      counts: {
+        all: allItems,
+        unread: unreadExisting,
+        starred: Object.values(db.items ?? {}).reduce((n, list) => n + list.filter((it) => db.starred[it.id]).length, 0),
+      },
       feedUnread,
       items,
       missing,
@@ -3712,7 +3720,13 @@ async function api(req, res, url) {
   if (route === 'POST /api/feeds/remove') {
     const { id } = await readJson(req);
     db.feeds = db.feeds.filter((f) => f.id !== id);
-    for (const item of db.items[id] ?? []) { delete db.read[item.id]; delete db.starred[item.id]; }
+    for (const item of db.items[id] ?? []) {
+      // Запоминаем прочитанное: иначе после повторной подписки те же статьи
+      // снова оказывались непрочитанными. Так же поступает удаление дублей.
+      if (db.read[item.id]) rememberSeen(item.id);
+      delete db.read[item.id];
+      delete db.starred[item.id];
+    }
     delete db.items[id];
   invalidateItemIndex();
   bumpItemsRevision();
@@ -3846,15 +3860,24 @@ async function api(req, res, url) {
         if (body.folderId && feed.folderId !== body.folderId) continue;
         ids = ids.concat((db.items[feed.id] ?? []).map((i) => i.id));
       }
+      // «Читают сейчас» — виртуальная лента, её нет в db.feeds: раньше отметка
+      // «прочитать всё» для неё не срабатывала вовсе.
+      if ((body.all || body.feedId === HABR_NOW_ID) && db.items[HABR_NOW_ID]) {
+        ids = ids.concat(db.items[HABR_NOW_ID].map((i) => i.id));
+      }
     }
     if (body.before) {
       const limit = Date.parse(body.before);
-      const scoped = ids.length ? new Set(ids) : null;
-      ids = [];
-      for (const feed of db.feeds) {
-        for (const item of db.items[feed.id] ?? []) {
-          if (scoped && !scoped.has(item.id)) continue;
-          if (!item.date || Date.parse(item.date) <= limit) ids.push(item.id);
+      // Нечитаемая дата раньше давала NaN: сравнение всегда ложно, а список id
+      // обнулялся — запрос «отметить всё до даты» молча ничего не делал.
+      if (Number.isFinite(limit)) {
+        const scoped = ids.length ? new Set(ids) : null;
+        ids = [];
+        for (const feed of db.feeds) {
+          for (const item of db.items[feed.id] ?? []) {
+            if (scoped && !scoped.has(item.id)) continue;
+            if (!item.date || Date.parse(item.date) <= limit) ids.push(item.id);
+          }
         }
       }
     }
