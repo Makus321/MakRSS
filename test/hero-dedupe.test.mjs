@@ -17,6 +17,15 @@ test('imageIdentity: размер в имени и префикс Хабра н�
   assert.equal(imageIdentity(''), '');
 });
 
+test('imageIdentity: прокси iXBT с размером указывает на тот же файл', () => {
+  const hero = 'https://media.ixbt.com/1600x900/smart/jpeg/https://www.ixbt.com/img/r30/00/02/92/22/cover.jpg';
+  const inline = 'https://media.ixbt.com/fit-in/918x600/https://www.ixbt.com/img/r30/00/02/92/22/cover.jpg';
+  const direct = 'https://www.ixbt.com/img/r30/00/02/92/22/cover.jpg';
+  assert.equal(imageIdentity(hero), imageIdentity(inline), 'размер прокси не учтён');
+  assert.equal(imageIdentity(hero), imageIdentity(direct), 'прокси и прямой адрес не совпали');
+  assert.equal(imageIdentity(hero), 'ixbt.com/img/r30/00/02/92/22/cover.jpg');
+});
+
 test('заглавная картинка не добавляется, если тот же файл уже в тексте', () => {
   const html = page(
     '<p>Текст статьи, достаточно длинный, чтобы разбор сработал как обычно.</p>'

@@ -176,8 +176,9 @@ const HABR_RSS_RE = /^https?:\/\/(?:www\.)?habr\.com\/ru\/rss\/(?:articles|all|t
 // 2: из сохранённых тел убираем блоки комментариев и картинки-значки
 // (у iXBT комментарии попадали в текст новости).
 // 3: в сохранённых телах убираем заглавную картинку, которая уже есть в тексте.
-// 4: убираем пустые <figure></figure> и заглавную картинку-дубль.
-const CLEANUP_VERSION = 4;
+// 6: убираем пустые <figure></figure> и заглавную картинку-дубль, в том числе
+// когда картинка пришла через прокси сайта с другим размером (iXBT: /fit-in/500x/).
+const CLEANUP_VERSION = 7;
 // Версия сохранённых полных текстов. Когда меняется разбор страницы (картинки,
 // видео), старые тексты надо перекачать — иначе они остаются в прежнем виде.
 const BODY_VERSION = 19;   // 19: чистка сохранённых тел на месте (18 уже стояла в данных после перекачки)
@@ -4449,10 +4450,12 @@ async function cleanupStoredBodies() {
           cleaned = stripTrackerImages(stripCommentBlocks(cleaned));
         }
         // Заглавная картинка в начале: если тот же файл есть дальше в тексте —
-        // это дубль, и раньше статья показывала его дважды.
-        const heroMatch = /^<figure><img src="([^"]+)" alt=""><\/figure>\s*/i.exec(cleaned);
+        // это дубль. Порядок атрибутов бывает разный («alt» перед «src»),
+        // поэтому вытаскиваем src, а не сравниваем строку целиком.
+        const heroMatch = /^\s*(?:<figure>|<p class="img-alone">)?\s*<img\b([^>]*)>(?:\s*<\/figure>|\s*<\/p>)?\s*/i.exec(cleaned);
         if (heroMatch) {
-          const key = imageIdentity(heroMatch[1]);
+          const heroSrc = /\bsrc=["']([^"']+)["']/i.exec(heroMatch[1])?.[1] ?? '';
+          const key = imageIdentity(heroSrc);
           const rest = cleaned.slice(heroMatch[0].length);
           const again = key
             ? [...rest.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["']/gi)]
