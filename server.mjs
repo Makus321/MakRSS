@@ -829,7 +829,10 @@ pre{white-space:pre-wrap;font-size:13px;color:#9a9a9a}</style></head><body>
     const status = Number(err.statusCode) || 500;
     if (status >= 500) log('ошибка обработки запроса:', err.stack ?? err.message);
     else log(`запрос отклонён (${status}): ${err.message}`);
-    if (!res.headersSent) json(res, status, { ok: false, error: String(err.message ?? err) });
+    // Для 5xx текст исключения наружу не отдаём: в нём бывают пути, имена файлов
+    // и куски данных. Наружу — общая фраза, подробности остаются в журнале.
+    const message = status >= 500 ? 'внутренняя ошибка сервера (подробности в журнале)' : String(err.message ?? err);
+    if (!res.headersSent) json(res, status, { ok: false, error: message });
     else res.end();
   }
 }
