@@ -969,7 +969,11 @@ async function refreshFeed(feed, { force = false } = {}) {
         feed.historyFilled = true;
       }
     } else {
-      parsed = parseFeed(res.text, feed.url, feed.id);
+      // Ссылки внутри ленты бывают относительными: считаем их от того адреса,
+      // с которого реально пришёл ответ (после редиректов http→https, без www,
+      // переезда на другой домен). Раньше базой был исходный адрес подписки —
+      // и относительные ссылки вели на несуществующие страницы.
+      parsed = parseFeed(res.text, res.finalUrl || feed.url, feed.id);
     }
     if (parsed.kind !== 'feed') throw new Error('ответ не похож на RSS/Atom');
     // Запоминаем адрес, по которому лента реально отдалась (например, после http→https),
@@ -1159,7 +1163,9 @@ async function fetchFullText(feedId, itemId) {
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     if (!/html/i.test(res.contentType)) throw new Error(`не HTML (${res.contentType || 'тип неизвестен'})`);
-    const article = extractArticle(res.text, target.link);
+    // База для относительных ссылок — адрес после редиректов: иначе картинки
+    // «/img/a.jpg» искались на старом домене и не загружались.
+    const article = extractArticle(res.text, res.finalUrl || target.link);
     // Порог «это статья, а не меню» сравниваем с тем, что уже есть из ленты:
     // у коротких постов (цитата в LiveJournal и подобное) текста меньше 400
     // символов, и раньше они целиком отбрасывались — карточка открывалась пустой.
@@ -1374,7 +1380,7 @@ async function discoverCandidates(input) {
     }
 
     // Сначала то, что сайт объявляет сам, затем типовые адреса.
-    const declared = discoverFeedLinks(first.text, url).slice(0, 6);
+    const declared = discoverFeedLinks(first.text, first.finalUrl || url).slice(0, 6);
     const base = new URL(url);
     const typical = CANDIDATE_PATHS.map((suffix) => new URL(suffix, `${base.origin}/`).href).slice(0, 4);
     const queue = [...declared, ...typical];
@@ -1422,7 +1428,7 @@ async function resolveFeed(input) {
   }
 
   if (first.ok && /html/i.test(first.contentType)) {
-    for (const href of discoverFeedLinks(first.text, url)) {
+    for (const href of discoverFeedLinks(first.text, first.finalUrl || url)) {
       try {
         const res = await httpGet(href, { timeout: 20000 });
         if (res.ok && looksLikeFeed(res.text)) return { url: res.finalUrl ?? href, text: res.text };
