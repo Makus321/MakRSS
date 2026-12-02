@@ -602,6 +602,23 @@ select:hover, select:focus, select:active { border-radius: 8px; border-color: va
   cursor: pointer;
 }
 .flag.comment-chip:hover { color: var(--accent); border-color: var(--accent); }
+/* «Перечитать статью»: иконка-кнопка в подзаголовке, сразу после комментариев. */
+.flag.a-refetch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  line-height: 1;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.flag.a-refetch:hover { color: var(--accent); border-color: var(--accent); }
+.flag.a-refetch:disabled { opacity: .6; cursor: default; }
+/* Пока идёт загрузка, стрелка крутится: видно, что нажатие сработало. */
+.flag.a-refetch:disabled svg { animation: app-spin 1s linear infinite; }
 /* Карточка: слева картинка, рядом заголовок со сведениями, а краткий текст —
    во всю ширину под ними, чтобы под картинкой не оставалось пустого места. */
 .a-head { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 8px; padding: 9px 46px 9px 12px; cursor: pointer; align-items: start; }

@@ -1932,11 +1932,10 @@ function articleNavHtml(item) {
   const kind = feedById(item.feedId)?.kind;
   const fetchable = Boolean(item.link) && kind !== 'telegram' && kind !== 'telegram-bot';
   if (!fetchable) return '';
-  // Текст на сайте мог измениться после нашего разбора: «Перечитать статью»
-  // заново скачивает страницу и заменяет сохранённое тело.
-  const label = item.hasFull ? 'Перечитать статью' : 'Докачать текст';
-  const attr = item.hasFull ? 'data-refetch' : 'data-fetch';
-  return `<div class="a-nav"><button class="btn" ${attr}="${esc(item.id)}">${label}</button></div>`;
+  // «Перечитать статью» теперь иконка в подзаголовке карточки (рядом с
+  // комментариями) — здесь остаётся только докачка, когда текста ещё нет.
+  if (item.hasFull) return '';
+  return `<div class="a-nav"><button class="btn" data-fetch="${esc(item.id)}">Докачать текст</button></div>`;
 }
 
 /** Адрес картинки для списка: чужие картинки идут через наш кэш, свои — как есть. */
@@ -1956,6 +1955,11 @@ function articleHtml(item) {
   const bodyEmpty = Boolean(body) && !(body.fullHtml || body.content);
   const downloaded = item.hasFull && !bodyEmpty;
   const feed = feedById(item.feedId);
+  // «Перечитать статью» показываем только у раскрытой статьи и только там, где
+  // страницу вообще можно перечитать (у Telegram-постов страницы нет).
+  const kindForRefetch = feed?.kind;
+  const showRefetch = expanded && !commentsOnly && Boolean(item.link) && item.hasFull
+    && kindForRefetch !== 'telegram' && kindForRefetch !== 'telegram-bot';
   const lines = Math.min(12, Math.max(1, Number(feed?.lines ?? state.settings.defaultLines ?? 2)));
   // Ширина задаётся карточке целиком — сужается и текст, и заголовок.
   const width = textWidth();
@@ -2018,6 +2022,7 @@ function articleHtml(item) {
               ? `<button class="flag comment-chip${item.commentsCount ? '' : ' empty'}" data-comments="${esc(item.id)}" data-comments-only="1" title="Показать комментарии, не раскрывая статью">💬 ${item.commentsCount}${commentDelta(item)}</button>`
               : `<button class="flag comment-chip empty" data-comments="${esc(item.id)}" data-comments-only="1" title="Проверить комментарии">💬</button>`)
             : ''}
+          ${showRefetch ? `<button class="flag a-refetch" data-refetch="${esc(item.id)}" title="Перечитать статью со страницы" aria-label="Перечитать статью"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/></svg></button>` : ''}
         </div>
         ${expanded ? '' : `<p class="a-excerpt" style="--excerpt-lines:${lines}">${esc(item.excerpt || 'Нажмите, чтобы раскрыть статью')}</p>`}
       </div>
