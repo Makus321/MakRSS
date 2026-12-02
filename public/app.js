@@ -1761,13 +1761,22 @@ function trackCommentsProgress() {
     // Считаем прочитанным только то, что реально побывало на экране. Раньше
     // брали всё, что выше нижнего края, — и при переходе к новым комментариям
     // они мгновенно «прочитывались», не успев показаться.
+    // Блок ещё не разложен или скрыт — ничего не отмечаем.
+    if (!block.getBoundingClientRect().height) continue;
     let visibleMax = 0;
     for (const node of block.querySelectorAll('.comment[data-comment-id]')) {
       const rect = node.getBoundingClientRect();
-      if (rect.bottom < 0 || rect.top > window.innerHeight) continue;
+      // Нулевой прямоугольник означает «элемент не отрисован»: у скрытых и ещё
+      // не разложенных веток он равен (0,0,0,0) и проходил прежнюю проверку как
+      // «видимый». Из-за этого при первом движении по комментариям отметка
+      // прыгала на максимальный id, и все дочерние ветки разом становились
+      // прочитанными.
+      if (rect.height < 8 || rect.width < 8) continue;
+      if (rect.bottom <= 0 || rect.top >= window.innerHeight) continue;
       const num = Number(node.dataset.commentId);
       if (Number.isFinite(num) && num > visibleMax) visibleMax = num;
     }
+
     if (!visibleMax || visibleMax <= seen) continue;
     commentsSeenStamp = Date.now();
     markCommentsSeen(id, visibleMax, { silent: true });
