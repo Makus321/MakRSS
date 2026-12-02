@@ -1455,6 +1455,23 @@ function commentDelta(item) {
   return diff > 0 ? ` <b class="comment-delta">+${diff}</b>` : '';
 }
 /**
+ * Обновляет значок «💬 N (+M)» на карточке, не пересобирая список.
+ * Раньше после загрузки комментариев счётчик менялся только в памяти: внутри
+ * статьи новые подсвечены, а в значке цифра старая, пока список не перерисуется.
+ */
+function refreshCommentChip(id) {
+  const item = state.data.items.find((i) => i.id === id) ?? heldItems.get(id);
+  if (!item) return;
+  const count = Number(item.commentsCount);
+  if (!Number.isFinite(count)) return;
+  const chip = document.querySelector(`.article[data-item="${cssId(id)}"] .a-meta .comment-chip`);
+  if (!chip) return;
+  chip.textContent = `💬 ${count}`;
+  const delta = commentDelta(item);
+  if (delta) chip.insertAdjacentHTML('beforeend', delta);
+}
+
+/**
  * Рейтинг комментария (Хабр и подобные): у положительного ставим «+», у
  * отрицательного знак уже есть. Раньше «+» приписывался всегда и выходило «+-3».
  */
@@ -1577,6 +1594,9 @@ async function loadComments(id, force = false, options = {}) {
     }
     const item = state.data.items.find((i) => i.id === id);
     if (item && Number.isFinite(payload.total)) item.commentsCount = payload.total;
+    // Значок в шапке карточки обновляем сразу: иначе «💬 N» отстаёт от того,
+    // что видно внутри статьи.
+    if (item && Number.isFinite(payload.total)) refreshCommentChip(id);
     // Новых по id нет, а счётчик сайта больше отмеченного — значит разница
     // накопилась из скрытых и удалённых комментариев. Выравниваем цифру, чтобы
     // «+N» в карточке не висело вечно.
@@ -1713,11 +1733,7 @@ async function markCommentsSeen(id, maxId, options = {}) {
   }
   const left = loaded?.newIds?.length ?? 0;
     // Счётчик в карточке обновляем сразу: иначе «+N» висит до перезагрузки.
-    const chip = document.querySelector(`.article[data-item="${cssId(id)}"] .comment-chip`);
-    if (chip && Number.isFinite(Number(item?.commentsCount))) {
-      chip.textContent = `💬 ${item.commentsCount}`;
-      if (left) chip.insertAdjacentHTML("beforeend", ` <b class="comment-delta">+${left}</b>`);
-    }
+    refreshCommentChip(id);
   if (options.silent) {
     const block = document.querySelector(`.a-comments[data-comments-block="${cssId(id)}"]`);
     if (block) {
@@ -1790,16 +1806,21 @@ function trackCommentsProgress() {
 document.getElementById('list')?.addEventListener('scroll', trackCommentsProgress, { passive: true });
 
 // Счётчики комментариев: показываем цифру до нажатия, чтобы было видно, есть ли смысл открывать.
-const countsRequested = new Set();
+// id → когда последний раз спрашивали счётчик. Раньше это был Set «навсегда»:
+// счётчик запрашивался один раз за жизнь страницы и потом не обновлялся.
+const countsRequested = new Map();
+const COMMENTS_COUNT_TTL = 5 * 60_000;
 
 async function requestCommentCounts() {
+  const now = Date.now();
   const ids = visibleItems()
     .slice(0, state.limit)
-    .filter((i) => i.comments && !Number.isFinite(i.commentsCount) && !countsRequested.has(i.id))
+    .filter((i) => i.comments
+      && (!Number.isFinite(i.commentsCount) || now - (countsRequested.get(i.id) ?? 0) > COMMENTS_COUNT_TTL))
     .map((i) => i.id)
     .slice(0, 40);
   if (!ids.length) return;
-  for (const id of ids) countsRequested.add(id);
+  for (const id of ids) countsRequested.set(id, now);
   try {
     const payload = await api('/api/comments/counts', { ids });
     let changed = false;
@@ -1808,7 +1829,8 @@ async function requestCommentCounts() {
       if (!item) continue;
       if (Number.isFinite(count)) { item.commentsCount = count; changed = true; }
     }
-    if (changed) { for (const id of Object.keys(payload.counts ?? {})) patchCard(id, { background: true }); }
+    // Значки обновляем точечно: пересборка карточки могла бы сбить чтение.
+    if (changed) { for (const id of Object.keys(payload.counts ?? {})) refreshCommentChip(id); }
   } catch { /* счётчики не критичны */ }
 }
 
