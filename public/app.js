@@ -3034,11 +3034,24 @@ async function ensureBodiesNeeded(force = false) {
   return state.bodiesPromise;
 }
 
+/**
+ * Находит статью по id там, где она реально есть. Кэш страницы (state.data.items)
+ * не всегда содержит раскрытую карточку: с постраничной загрузкой и «удержанными»
+ * карточками статья живёт ещё и в heldItems. Из-за этого «Перечитать статью»
+ * молча ничего не делала — fetchFull выходил на первой строке.
+ */
+function itemOf(id) {
+  if (!id) return null;
+  return (state.data?.items ?? []).find((i) => i.id === id)
+    ?? heldItems.get(id)
+    ?? null;
+}
+
 // ------------------------------------------------------------------ докачка
 
 /** Догружает полный текст статьи со страницы. */
 async function fetchFull(id, silent = false, { refetch = false } = {}) {
-  const item = state.data.items.find((i) => i.id === id);
+  const item = itemOf(id);
   if (!item) return;
   const previous = state.bodies.get(id) ?? { content: '', fullHtml: '' };
   state.bodies.set(id, {
