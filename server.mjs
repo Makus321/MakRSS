@@ -10,7 +10,7 @@ import { redirectHost } from './lib/redirect-host.mjs';
 import { clientIpFrom } from './lib/client-ip.mjs';
 import { countUnread } from './lib/state-stats.mjs';
 import { createServer } from 'node:http';
-import { trackTraffic } from './lib/traffic.mjs';
+import { trackTraffic, flushTraffic } from './lib/traffic.mjs';
 import { createServer as createHttpsServer } from 'node:https';
 import { readFile, mkdir, rename, readdir, cp, rm, stat } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
@@ -910,6 +910,8 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     }
     // Контрольная досыпка: flushAllStores сохраняет и state.json, и content/*.json.
     await flushAllStores().catch(() => {});
+    // Статистика трафика иначе теряла последние минуты при каждом перезапуске.
+    await flushTraffic().catch(() => {});
     clearTimeout(guard);
     process.exit(0);
   });
