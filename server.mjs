@@ -8,6 +8,7 @@
 import { isCrossSiteRequest } from './lib/csrf.mjs';
 import { redirectHost } from './lib/redirect-host.mjs';
 import { clientIpFrom } from './lib/client-ip.mjs';
+import { countUnread } from './lib/state-stats.mjs';
 import { createServer } from 'node:http';
 import { trackTraffic } from './lib/traffic.mjs';
 import { createServer as createHttpsServer } from 'node:https';
@@ -352,7 +353,9 @@ async function userStats(user) {
       feeds: (state.feeds ?? []).length,
       folders: (state.folders ?? []).length,
       items: items.length,
-      unread: items.filter((item) => !item.read).length,
+      // Отметки лежат в state.read: item.read в данных нет, поэтому счётчик
+      // всегда показывал «непрочитано = всего статей».
+      unread: countUnread(items, state.read),
       lastRefresh: state.lastRefresh ?? null,
     };
   } catch {
