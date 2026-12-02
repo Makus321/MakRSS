@@ -41,7 +41,9 @@ import { pipeline } from 'node:stream/promises';
 import { parseFeed, looksLikeFeed, discoverFeedLinks, htmlToText, itemId, stripFeedNoise } from './lib/feed.mjs';
 import { parseXml, localName, elementChildren } from './lib/xml.mjs';
 import { imageSize } from './lib/imagesize.mjs';
-import { extractArticle, looksLikePageChrome, stripTrackerImages, stripCommentBlocks } from './lib/readability.mjs';
+import {
+  extractArticle, looksLikePageChrome, stripTrackerImages, stripCommentBlocks, imageIdentity,
+} from './lib/readability.mjs';
 import {
   telegramChannelFromUrl, telegramPreviewUrl, parseTelegramChannel,
   telegramBotMe, telegramGetUpdates, parseBotUpdate, telegramFileUrl, scrubBotToken,
@@ -172,7 +174,9 @@ const HABR_RSS_RE = /^https?:\/\/(?:www\.)?habr\.com\/ru\/rss\/(?:articles|all|t
 // Версия разовой чистки сохранённых тел: растёт, когда нужно перечистить.
 // 2: из сохранённых тел убираем блоки комментариев и картинки-значки
 // (у iXBT комментарии попадали в текст новости).
-const CLEANUP_VERSION = 2;
+// 3: в сохранённых телах убираем заглавную картинку, которая уже есть в тексте.
+// 4: убираем пустые <figure></figure> и заглавную картинку-дубль.
+const CLEANUP_VERSION = 4;
 // Версия сохранённых полных текстов. Когда меняется разбор страницы (картинки,
 // видео), старые тексты надо перекачать — иначе они остаются в прежнем виде.
 const BODY_VERSION = 19;   // 19: чистка сохранённых тел на месте (18 уже стояла в данных после перекачки)
@@ -4437,6 +4441,22 @@ async function cleanupStoredBodies() {
         if (/comments?(?:-header|-static-list|-list|-block|-section)|comment-tone|achievement/i.test(cleaned)) {
           cleaned = stripTrackerImages(stripCommentBlocks(cleaned));
         }
+        // Заглавная картинка в начале: если тот же файл есть дальше в тексте —
+        // это дубль, и раньше статья показывала его дважды.
+        const heroMatch = /^<figure><img src="([^"]+)" alt=""><\/figure>\s*/i.exec(cleaned);
+        if (heroMatch) {
+          const key = imageIdentity(heroMatch[1]);
+          const rest = cleaned.slice(heroMatch[0].length);
+          const again = key
+            ? [...rest.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["']/gi)]
+              .some((m) => imageIdentity(m[1]) === key)
+            : false;
+          if (again) cleaned = rest;
+        }
+        // Пустые рамки от вырезанных служебных картинок.
+        if (/<figure>\s*<\/figure>/i.test(cleaned)) {
+          cleaned = cleaned.replace(/<figure>\s*<\/figure>\s*/gi, '');
+        }
         if (EMOJI.test(cleaned)) cleaned = cleanEmoji(cleaned);
         if (NOISE.test(cleaned)) cleaned = stripFeedNoise(cleaned);
         if (cleaned !== html) { body[field] = cleaned; changed = true; }
@@ -4465,7 +4485,7 @@ async function cleanupStoredBodies() {
     if (touched) await store.flushFeed(feed.id);
   }
   if (fixed) {
-    log(`почищены сохранённые тексты: ${fixed} статей (реакции Telegram, служебные заглушки, шапка ЖЖ)`);
+    log(`почищены сохранённые тексты: ${fixed} статей (реакции Telegram, служебные заглушки, шапка ЖЖ, комментарии, дубли картинок)`);
     store.saveStateSoon();
   }
 }
