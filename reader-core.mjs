@@ -58,6 +58,14 @@ import {
   issueSession, readSession, parseBasicAuth, parseCookies, cookieHeader,
 } from './lib/auth.mjs';
 
+/**
+ * Создаёт независимое ядро читалки: свои данные, таймеры и подписки.
+ * Раньше экземпляр на пользователя получался через import() с параметром в адресе
+ * (?u=<id>), и такой модуль навсегда оставался в кэше ESM — при удалении
+ * пользователя его данные освободить было нельзя.
+ */
+export function createCore() {
+
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
 function argValue(name, fallback) {
@@ -505,7 +513,7 @@ let itemIndexCache = { revision: -1, map: new Map() };
  * ревизия растёт не всегда (pruneFeed и purgeFiltered удаляют статьи без нового
  * шага), и тогда индекс продолжал отдавать уже удалённые статьи.
  */
-export function invalidateItemIndex() {
+function invalidateItemIndex() {
   itemIndexCache = { revision: -1, map: new Map() };
 }
 
@@ -4106,10 +4114,10 @@ async function staticFile(req, res, url) {
  *
  * @param {{ dataDir?: string, login?: string, apiKey?: string, secret?: string, tag?: string }} options
  */
-export async function init(options = {}) {
-  // Модуль кэшируется Node по адресу (?u=<id>), поэтому после disable → enable
-  // сюда приходит ТОТ ЖЕ экземпляр. Снимаем флаг остановки и чистим кэш ответа:
-  // иначе автообновление лент молча не запускалось до перезапуска службы.
+async function init(options = {}) {
+  // Каждое включение пользователя создаёт новое ядро (createCore), но init()
+  // остаётся идемпотентным: снимаем флаг остановки и чистим кэш ответа, иначе
+  // автообновление лент молча не запускалось бы после disable → enable.
   stopped = false;
   botStopped = false;
   payloadCache = { revision: -1, json: Buffer.alloc(0), gzip: null, br: null, building: null };
@@ -4230,7 +4238,7 @@ export async function init(options = {}) {
  * Номер текущей ревизии данных. Контроллер по нему понимает, что состояние
  * изменилось (например, отметку прислал клиент Fever) и можно обновить браузер.
  */
-export function revision() {
+function revision() {
   return Number(db?.revision) || 0;
 }
 
@@ -4239,12 +4247,12 @@ export function revision() {
  * «крутящиеся» значки по этому флагу, и когда новых статей нет, ревизия не
  * меняется — без отдельного сообщения значки продолжали бы крутиться.
  */
-export function isRefreshing() {
+function isRefreshing() {
   return Boolean(refreshing);
 }
 
 /** Сохраняет состояние перед остановкой процесса. */
-export async function shutdown() {  try {
+async function shutdown() {  try {
     if (store) await store.flush();
   } catch (err) {
     log(`ошибка сохранения: ${err.message}`);
@@ -4252,7 +4260,7 @@ export async function shutdown() {  try {
 }
 
 /** Полная остановка: снимаем таймеры, чтобы удалённый пользователь не тянул ленты. */
-export function stop() {
+function stop() {
   stopped = true;
   botStopped = true;                     // останавливаем опрос Telegram
   botLoopRunning = false;
@@ -4270,7 +4278,7 @@ export function stop() {
  * Обновляет данные входа, не перезапуская экземпляр: контроллер зовёт это
  * после смены логина, пароля или ключа Fever, иначе останется старый ключ.
  */
-export function updateAuth(options = {}) {
+function updateAuth(options = {}) {
   if (!db) return;
   const userSettings = db.settings ?? (db.settings = {});
   const authRecord = options.login ? { user: options.login, secret: options.secret ?? '' } : null;
@@ -4287,7 +4295,7 @@ export function updateAuth(options = {}) {
 const OPEN_API = new Set(['/api/session', '/api/login', '/api/logout']);
 
 /** Обрабатывает запрос уже опознанного пользователя. */
-export async function handleRequest(req, res, opts = {}) {
+async function handleRequest(req, res, opts = {}) {
   // Адрес разбираем так же, как в контроллере: невалидный request-target не должен
   // бросать ERR_INVALID_URL вне try (иначе падает процесс ядра).
   let url;
@@ -4530,4 +4538,16 @@ function schedulePeriodicRefresh() {
     schedulePeriodicRefresh();
   }, delay);
   refreshTimer.unref?.();
+}
+
+  return {
+    init,
+    shutdown,
+    stop,
+    updateAuth,
+    revision,
+    isRefreshing,
+    invalidateItemIndex,
+    handleRequest,
+  };
 }

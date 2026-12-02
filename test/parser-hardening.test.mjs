@@ -39,7 +39,8 @@ test('P1.17: цикл бота не падает на ошибке сети и �
   const body = core.slice(start, start + 2600);
   assert.ok(body.includes('.catch((err) => ({ ok: false'), 'ошибка сети не обрабатывается');
   assert.ok(body.includes('botRestartTimer'), 'таймер перезапуска не отслеживается');
-  const stopStart = core.indexOf('export function stop()');
+  // Ядро теперь фабрика: stop() объявлена без export, внутри createCore().
+  const stopStart = core.indexOf('function stop() {');
   assert.ok(core.slice(stopStart, stopStart + 700).includes('botRestartTimer'), 'stop() не снимает таймер перезапуска');
 });
 

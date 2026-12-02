@@ -1,9 +1,9 @@
 // MAK RSS Reader — вход, пользователи и админка.
 //
-// Сам читалка живёт в reader-core.mjs. Контроллер поднимает по одному экземпляру
-// этого модуля на пользователя (import с параметром ?u=<id>), поэтому у каждого
-// свои подписки, статьи, медиа и таймеры обновления, а здесь остаётся только то,
-// что общее: HTTP-порт, вход, список пользователей и админка /admin.
+// Сам читалка живёт в reader-core.mjs. Контроллер создаёт по одному ядру на
+// пользователя фабрикой createCore(), поэтому у каждого свои подписки, статьи,
+// медиа и таймеры обновления, а здесь остаётся только то, что общее: HTTP-порт,
+// вход, список пользователей и админка /admin.
 
 import { isCrossSiteRequest } from './lib/csrf.mjs';
 import { redirectHost } from './lib/redirect-host.mjs';
@@ -21,6 +21,7 @@ import {
 } from './lib/auth.mjs';
 import { Users, ensureDefaultAdmin, userDir } from './lib/users.mjs';
 import { flushAllStores } from './lib/store.mjs';
+import { createCore } from './reader-core.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -123,9 +124,10 @@ async function coreFor(user) {
   const promise = (async () => {
     const dir = userDir(DATA_DIR, user.id);
     await mkdir(dir, { recursive: true });
-    // Параметр в адресе модуля даёт отдельный экземпляр модуля на пользователя —
-    // так у каждого свои данные и свои глобальные переменные.
-    const mod = await import(`./reader-core.mjs?u=${encodeURIComponent(user.id)}`);
+    // Фабрика вместо import() с параметром в адресе: такой import навсегда
+    // оставался в кэше ESM, и данные удалённого пользователя нельзя было
+    // освободить. Теперь ядро — обычный объект, его забирает сборщик мусора.
+    const mod = createCore();
     const stats = await mod.init({
       dataDir: dir,
       login: user.login,
