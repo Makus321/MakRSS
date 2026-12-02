@@ -40,6 +40,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { parseFeed, looksLikeFeed, discoverFeedLinks, htmlToText, itemId, stripFeedNoise } from './lib/feed.mjs';
 import { parseXml, localName, elementChildren } from './lib/xml.mjs';
+import { fullTextVerdict } from './lib/fulltext-check.mjs';
 import { imageSize } from './lib/imagesize.mjs';
 import {
   extractArticle, looksLikePageChrome, stripTrackerImages, stripCommentBlocks, imageIdentity,
@@ -1173,10 +1174,15 @@ async function fetchFullText(feedId, itemId) {
     const knownText = htmlToText((await store.body(feedId, itemId))?.content ?? '') || (target.excerpt ?? '');
     // Текст со страницы должен быть не короче того, что уже есть из ленты:
     // иначе вместо статьи сохранялась «читайте также» или страница ошибки.
-    if (freshText.length < knownText.length * 0.9) {
+    // Но у многих сайтов лента отдаёт текст с лидом и подзаголовками, и страница
+    // выходит на 10–20% короче — это та же статья, а не ошибка. Сравниваем ещё
+    // и начало текста: если оно совпадает, страница годится.
+    const verdict = fullTextVerdict(knownText, freshText);
+    if (!verdict.accept) {
       target.fullTriedAt = new Date().toISOString();
       store.saveStateSoon(400, { bump: false });
-      return { ok: false, error: 'текст страницы короче текста ленты' };
+      // silent: это не ошибка для человека — текст из ленты уже показан.
+      return { ok: false, silent: true, error: 'страница короче текста ленты — оставил текст из ленты' };
     }
     await store.setBody(feedId, itemId, {
       fullHtml: article.html,
@@ -3940,9 +3946,10 @@ async function api(req, res, url) {
     const body = (await store.body(found.feed.id, found.item.id)) ?? {};
     // Полный список здесь не отдаём: он весил мегабайты на каждую докачку,
     // а клиенту нужен только сам текст статьи.
-    return json(res, result.ok ? 200 : 502, {
+    return json(res, res.statusCode && !result.ok && !result.silent ? 502 : 200, {
       ok: result.ok,
       error: result.error,
+      silent: Boolean(result.silent),
       item: { ...found.item, content: body.content ?? '', fullHtml: body.fullHtml ?? '' },
       hasFull: Boolean(body.fullHtml),
     });
