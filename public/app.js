@@ -1446,8 +1446,18 @@ function bodyHtml(item) {
     : 'В этой ленте текста нет — откройте оригинал.'}</div>`);
 }
 
-/** «+N» у счётчика комментариев: сколько добавилось после прошлой отметки. */
+/**
+ * «+N» у счётчика комментариев.
+ * Если комментарии уже загружены — показываем число реально новых (по id).
+ * Иначе считаем разницу счётчиков: счётчик сайта иногда включает скрытые и
+ * удалённые комментарии, и «+3» висело, хотя новых не было ни одного.
+ */
 function commentDelta(item) {
+  const loaded = state.comments.get(item.id);
+  if (loaded?.ok) {
+    const fresh = (loaded.newIds ?? []).length;
+    return fresh > 0 ? ` <b class="comment-delta">+${fresh}</b>` : '';
+  }
   const total = Number(item.commentsCount);
   const seen = Number(item.commentsSeenCount);
   if (!Number.isFinite(total) || !Number.isFinite(seen) || seen <= 0) return '';
@@ -1601,12 +1611,20 @@ async function loadComments(id, force = false, options = {}) {
     // накопилась из скрытых и удалённых комментариев. Выравниваем цифру, чтобы
     // «+N» в карточке не висело вечно.
     if (item && !(payload.newIds ?? []).length) {
-      const shownMax = maxCommentId(state.comments.get(id)?.threads);
-      const seenMax = Number(state.comments.get(id)?.seenMax) || 0;
+      const state0 = state.comments.get(id);
+      const shownMax = maxCommentId(state0?.threads);
       const siteCount = Number(item.commentsCount);
-      if (shownMax && seenMax >= shownMax && Number.isFinite(siteCount) && siteCount > (Number(item.commentsSeenCount) || 0)) {
+      // Догрузки больше нет, новых по id нет — значит разница счётчиков накопилась
+      // из скрытых и удалённых комментариев. Выравниваем цифру, иначе «+N» висит
+      // вечно. Отметку по id двигаем только если её уже ставили.
+      const noMorePages = !state0?.hasMore;
+      if (shownMax && noMorePages && Number.isFinite(siteCount) && siteCount > (Number(item.commentsSeenCount) || 0)) {
         item.commentsSeenCount = siteCount;
-        api('/api/comments/seen', { id, maxId: seenMax, count: siteCount }).catch(() => {});
+        refreshCommentChip(id);
+        const previousSeen = Number(item.commentsSeenMaxId) || 0;
+        if (previousSeen > 0) {
+          api('/api/comments/seen', { id, maxId: previousSeen, count: siteCount }).catch(() => {});
+        }
       }
     }
     // На сайте комментариев больше, чем на первой странице: новые могли оказаться
