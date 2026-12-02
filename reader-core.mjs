@@ -45,6 +45,8 @@ import { imageSize } from './lib/imagesize.mjs';
 import {
   extractArticle, looksLikePageChrome, stripTrackerImages, stripCommentBlocks, imageIdentity,
 } from './lib/readability.mjs';
+// Порядок «заголовок, затем картинка» — общий для чистки и отдачи тела статьи.
+import { headingBeforeHero } from './lib/article-order.mjs';
 import {
   telegramChannelFromUrl, telegramPreviewUrl, parseTelegramChannel,
   telegramBotMe, telegramGetUpdates, parseBotUpdate, telegramFileUrl, scrubBotToken,
@@ -180,7 +182,7 @@ const HABR_RSS_RE = /^https?:\/\/(?:www\.)?habr\.com\/ru\/rss\/(?:articles|all|t
 // когда картинка пришла через прокси сайта с другим размером (iXBT: /fit-in/500x/).
 // 8: убираем постеры видео — прокси сайтов отдаёт на них 404, и в статье
 // оставалась пустая рамка «Не загрузилась — повторить».
-const CLEANUP_VERSION = 8;
+const CLEANUP_VERSION = 11;
 // Версия сохранённых полных текстов. Когда меняется разбор страницы (картинки,
 // видео), старые тексты надо перекачать — иначе они остаются в прежнем виде.
 const BODY_VERSION = 19;   // 19: чистка сохранённых тел на месте (18 уже стояла в данных после перекачки)
@@ -2230,7 +2232,7 @@ async function bodiesFor(ids) {
         content: String(feed?.kind ?? '').startsWith('telegram')
           ? await postHtmlForClient(feedId, item.id, body.content ?? '')
           : (body.content ?? ''),
-        fullHtml: String(feed?.kind ?? '').startsWith('telegram') ? '' : (body.fullHtml ?? ''),
+        fullHtml: String(feed?.kind ?? '').startsWith('telegram') ? '' : headingBeforeHero(body.fullHtml ?? ''),
         fullFetchedAt: body.fullFetchedAt ?? null,
         hasFull: String(feed?.kind ?? '').startsWith('telegram') ? false : hasText,
       };
@@ -3695,7 +3697,7 @@ async function api(req, res, url) {
         read: Boolean(db.read[found.item.id]),
         starred: Boolean(db.starred[found.item.id]),
         content: body.content ?? '',
-        fullHtml: String(found.feed?.kind ?? '').startsWith('telegram') ? '' : (body.fullHtml ?? ''),
+        fullHtml: String(found.feed?.kind ?? '').startsWith('telegram') ? '' : headingBeforeHero(body.fullHtml ?? ''),
         fullFetchedAt: body.fullFetchedAt ?? null,
       },
     });
@@ -4433,7 +4435,7 @@ async function cleanStoredBodies() {
     if (!items.length) continue;
     let dirty = false;
     for (const item of items) {
-      const body = await store.body(feed.id, item.id);
+      const body = await store.body(feedId, item.id);
       if (!body) continue;
       const next = { ...body };
       let bodyChanged = false;
@@ -4454,6 +4456,12 @@ async function cleanStoredBodies() {
   log(`тексты: счётчики убраны (${fixed}), отметок «текст есть» восстановлено (${restored})`);
 }
 
+/**
+ * Заглавная картинка оказалась перед <h1>: статья открывалась фотографией без
+ * названия. Меняем местами — заголовок первым. Применяется и при чистке
+ * сохранённых текстов, и при отдаче тела статьи (витрина «Читают сейчас»
+ * чистится отдельно от лент, и без этого её тексты оставались как были).
+ */
 async function cleanupStoredBodies() {
   const EMOJI = /telegram\.org\/img\/emoji/i;
   // Кадр-превью видео: в статье он висит пустой рамкой «Не загрузилась».
@@ -4466,9 +4474,11 @@ async function cleanupStoredBodies() {
     .replace(/<img[^>]*telegram\.org\/img\/emoji[^>]*>/gi, '');
 
   let fixed = 0;
-  for (const feed of db.feeds) {
+  for (const [feedId, feedItems] of Object.entries(db.items)) {
+    // db.feeds не содержит витрину «Читают сейчас» — её статьи перебираем тоже.
+    const feed = db.feeds.find((f) => f.id === feedId) ?? null;
     let touched = false;
-    for (const item of db.items[feed.id] ?? []) {
+    for (const item of feedItems ?? []) {
       const body = await store.body(feed.id, item.id);
       if (!body) continue;
       let changed = false;
@@ -4481,6 +4491,7 @@ async function cleanupStoredBodies() {
         if (/comments?(?:-header|-static-list|-list|-block|-section)|comment-tone|achievement/i.test(cleaned)) {
           cleaned = stripTrackerImages(stripCommentBlocks(cleaned));
         }
+        cleaned = headingBeforeHero(cleaned);
         // Постеры видео: пустые рамки от битых кадров YouTube.
         if (VIDEO_POSTER.test(cleaned)) {
           VIDEO_POSTER.lastIndex = 0;
@@ -4509,7 +4520,7 @@ async function cleanupStoredBodies() {
         if (cleaned !== html) { body[field] = cleaned; changed = true; }
       }
       // Докачанный текст ЖЖ переразбираем: в нём оставалась вся шапка сайта.
-      if (body.fullHtml && LJ_JUNK.test(body.fullHtml) && /livejournal\.com/i.test(feed.url)) {
+      if (body.fullHtml && LJ_JUNK.test(body.fullHtml) && /livejournal\.com/i.test(feed?.url ?? '')) {
         let replaced = false;
         try {
           const again = extractArticle(body.fullHtml, item.link);
@@ -4524,12 +4535,12 @@ async function cleanupStoredBodies() {
       }
       if (item.image && EMOJI.test(item.image)) { item.image = ''; changed = true; }
       if (changed) {
-        await store.setBody(feed.id, item.id, { content: body.content, fullHtml: body.fullHtml });
+        await store.setBody(feedId, item.id, { content: body.content, fullHtml: body.fullHtml });
         fixed += 1;
         touched = true;
       }
     }
-    if (touched) await store.flushFeed(feed.id);
+    if (touched) await store.flushFeed(feedId);
   }
   if (fixed) {
     log(`почищены сохранённые тексты: ${fixed} статей (реакции Telegram, служебные заглушки, шапка ЖЖ, комментарии, дубли картинок)`);
