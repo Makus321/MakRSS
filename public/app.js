@@ -3051,8 +3051,11 @@ function itemOf(id) {
 
 /** Догружает полный текст статьи со страницы. */
 async function fetchFull(id, silent = false, { refetch = false } = {}) {
+  // Статью ищем и в удержанных карточках, но не выходим, если её нет в списке:
+  // после обновления ленты карточка может остаться на экране, а объект — уйти
+  // из state.data.items. Серверу достаточно id, поэтому выходить не нужно.
+  if (!id) return;
   const item = itemOf(id);
-  if (!item) return;
   const previous = state.bodies.get(id) ?? { content: '', fullHtml: '' };
   state.bodies.set(id, {
     ...previous,
