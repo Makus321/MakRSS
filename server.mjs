@@ -737,6 +737,10 @@ pre{white-space:pre-wrap;font-size:13px;color:#9a9a9a}</style></head><body>
     if (route === 'POST /api/settings/credentials') {
       const me = currentUser(req, url);
       if (!me) return json(res, 401, { ok: false, error: 'нужен вход' });
+      // Проверка текущего пароля — такой же вход, как /api/login: без лимита
+      // подобранный пароль к чужой сессии можно было перебирать здесь.
+      const ip = clientIp(req);
+      if (loginBlocked(ip)) return json(res, 429, { ok: false, error: 'слишком много попыток, попробуйте позже' });
       const body = await readJsonBody(req);
       if (body.clear) {
         return json(res, 400, { ok: false, error: 'аккаунт удалить из читалки нельзя — пользователями управляет админка /admin' });
@@ -745,13 +749,24 @@ pre{white-space:pre-wrap;font-size:13px;color:#9a9a9a}</style></head><body>
       const next = String(body.password ?? '');
         // Пустой current больше не обходит проверку: он обязателен.
         if (!current || !users.verify(me, current)) {
+          loginFailed(ip);
           return json(res, 403, { ok: false, error: 'текущий пароль неверен' });
         }
+      loginSucceeded(ip);
       try {
         await users.setPassword(me, next);
         await refreshCoreAuth(me);
+        // Смена пароля увеличивает sessionVersion и гасит ВСЕ прежние сессии,
+        // включая текущую: без новой cookie человек выкидывался из читалки сразу
+        // после «пароль изменён». Продлеваем свою сессию новой версией.
+        const ttl = SESSION_TTL;
+        res.setHeader('set-cookie', cookieHeader(
+          SESSION_COOKIE,
+          issueSession(users.state.secret, me.login, ttl, Number(me.sessionVersion) || 0),
+          { maxAge: ttl, secure: requestIsHttps(req) },
+        ));
         log(`пароль изменён: ${me.login}`);
-        return json(res, 200, sessionPayload(me));
+        return json(res, 200, { ...sessionPayload(me), reissued: true });
       } catch (err) {
         return json(res, 400, { ok: false, error: err.message });
       }
