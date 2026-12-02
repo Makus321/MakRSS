@@ -178,7 +178,9 @@ const HABR_RSS_RE = /^https?:\/\/(?:www\.)?habr\.com\/ru\/rss\/(?:articles|all|t
 // 3: в сохранённых телах убираем заглавную картинку, которая уже есть в тексте.
 // 6: убираем пустые <figure></figure> и заглавную картинку-дубль, в том числе
 // когда картинка пришла через прокси сайта с другим размером (iXBT: /fit-in/500x/).
-const CLEANUP_VERSION = 7;
+// 8: убираем постеры видео — прокси сайтов отдаёт на них 404, и в статье
+// оставалась пустая рамка «Не загрузилась — повторить».
+const CLEANUP_VERSION = 8;
 // Версия сохранённых полных текстов. Когда меняется разбор страницы (картинки,
 // видео), старые тексты надо перекачать — иначе они остаются в прежнем виде.
 const BODY_VERSION = 19;   // 19: чистка сохранённых тел на месте (18 уже стояла в данных после перекачки)
@@ -2905,12 +2907,23 @@ async function serveImage(req, res, url) {
   } catch { /* ещё не скачивали */ }
 
   try {
-    const response = await safeFetch(source, {
+    const fetchImage = (target) => safeFetch(target, {
       // Хотлинк-защита: часть сайтов отдаёт картинку только с реферером
       // своей статьи. Берём его из параметра r, иначе — с главной сайта.
       headers: { 'user-agent': UA, accept: 'image/*', referer: pageReferer(parsed, url) },
       signal: AbortSignal.timeout(20000),
     });
+    let response = await fetchImage(source);
+    // Прокси сайта иногда отдаёт 404 там, где первоисточник живой:
+    // https://media.ixbt.games/fit-in/1280x/https://i.ytimg.com/... — настоящий
+    // адрес лежит внутри пути. Если прокси не ответил, пробуем его.
+    if (!response.ok) {
+      const inner = /(https?:\/\/[^?#\s]+)/i.exec(parsed.pathname)?.[1] ?? '';
+      if (inner && inner !== source) {
+        try { await response.body?.cancel(); } catch { /* уже закрыто */ }
+        response = await fetchImage(inner);
+      }
+    }
     const type = String(response.headers.get('content-type') ?? '');
     // SVG некоторые сайты отдают как application/octet-stream: раньше такая
     // картинка считалась «не картинкой» и не показывалась вовсе.
@@ -4426,6 +4439,8 @@ async function cleanStoredBodies() {
 
 async function cleanupStoredBodies() {
   const EMOJI = /telegram\.org\/img\/emoji/i;
+  // Кадр-превью видео: в статье он висит пустой рамкой «Не загрузилась».
+  const VIDEO_POSTER = /<img\b[^>]*\bsrc="[^"]*(?:i\.ytimg\.com|img\.youtube\.com)\/vi[_\w]*\/[^"]*"[^>]*>/gi;
   const NOISE = /choose a tag to compare|something went wrong|error while loading|no results found/i;
   // Шапка и подвал ЖЖ (русская и английская версии), которые попадали в докачанный текст.
   const LJ_JUNK = /(Читайте нас|Приложения ЖЖ|ВЫБРАТЬ ЯЗЫК|CHOOSE LANGUAGE|Follow us:|Политика конфиденциальности|рекомендательные технологии|Нет аккаунта\?|Recommend this entry|Journal information|Adult Content Notice|Главная Топ Интересное|Цена размещения|Информация об этом журнале|Длительность \d+ час|ЖЖ Видео|LJ Video)/i;
@@ -4448,6 +4463,11 @@ async function cleanupStoredBodies() {
         // блок комментариев оказывался прямо в теле новости.
         if (/comments?(?:-header|-static-list|-list|-block|-section)|comment-tone|achievement/i.test(cleaned)) {
           cleaned = stripTrackerImages(stripCommentBlocks(cleaned));
+        }
+        // Постеры видео: пустые рамки от битых кадров YouTube.
+        if (VIDEO_POSTER.test(cleaned)) {
+          VIDEO_POSTER.lastIndex = 0;
+          cleaned = cleaned.replace(VIDEO_POSTER, '').replace(/<figure>\s*<\/figure>\s*/gi, '');
         }
         // Заглавная картинка в начале: если тот же файл есть дальше в тексте —
         // это дубль. Порядок атрибутов бывает разный («alt» перед «src»),
