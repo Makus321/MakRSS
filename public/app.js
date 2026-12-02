@@ -5701,6 +5701,11 @@ function setupPwa() {
         // страница больше никогда не перезагружалась на новую сборку.
         const version = String(event.data.version ?? '');
         if (!version || sessionStorage.getItem('rss.reloaded') === version) return;
+        // Если эта страница уже отдана той же оболочкой (совпадает метка в
+        // index.html), перезагружаться незачем: иначе при каждом открытии
+        // мелькала пустая читалка, а потом страница перезагружалась второй раз.
+        const shellHere = document.querySelector('meta[name="shell-version"]')?.content ?? '';
+        if (shellHere && `rss-shell-v${shellHere}` === version) return;
         sessionStorage.setItem('rss.reloaded', version);
         location.reload();
       }

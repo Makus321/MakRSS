@@ -56,7 +56,10 @@ const next = {
 
 const nextIndex = index
   .replace(/app\.js\?v=\d+/, `app.js?v=${next.app}`)
-  .replace(/style\.css\?v=\d+/, `style.css?v=${next.style}`);
+  .replace(/style\.css\?v=\d+/, `style.css?v=${next.style}`)
+  // Метка версии оболочки должна совпадать с CACHE в sw.js: по ней страница
+  // понимает, что уже получила свежие файлы, и не перезагружается зря.
+  .replace(/(<meta name="shell-version" content=")\d+(")/, `$1${next.cache}$2`);
 const nextSw = sw.replace(/const CACHE = 'rss-shell-v\d+'/, `const CACHE = 'rss-shell-v${next.cache}'`);
 
 await writeFile(INDEX, nextIndex, 'utf8');

@@ -1,15 +1,35 @@
 <!doctype html>
 <html lang="ru" data-theme="dark">
+<script>
+  // Тема до первой отрисовки: без этого при каждом запуске мелькала тёмная
+  // оболочка, пока app.js не прочитает настройки из localStorage.
+  (function () {
+    try {
+      var prefs = JSON.parse(localStorage.getItem('rss.prefs') || '{}') || {};
+      var wanted = prefs.theme || 'dark';
+      var system = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      var theme = wanted === 'auto' ? system : wanted;
+      var dark = theme !== 'light';
+      var root = document.documentElement;
+      root.dataset.theme = theme;
+      root.dataset.palette = dark ? (prefs.paletteDark || 'graphite') : (prefs.paletteLight || 'day');
+      root.dataset.bg = prefs.background === 'palette' ? 'palette' : 'theme';
+    } catch (e) { /* настройки недоступны — останется тёмная тема */ }
+  })();
+</script>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MAK RSS Reader</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23f97316'/><circle cx='10' cy='22' r='3' fill='white'/><path d='M7 14a11 11 0 0 1 11 11' stroke='white' stroke-width='3.4' fill='none' stroke-linecap='round'/><path d='M7 7a18 18 0 0 1 18 18' stroke='white' stroke-width='3.4' fill='none' stroke-linecap='round'/></svg>">
-<link rel="stylesheet" href="/style.css?v=368">
+<link rel="stylesheet" href="/style.css?v=370">
 <!-- Установка на домашний экран телефона (PWA) -->
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="#f97316">
+<!-- Версия оболочки в этой странице: по ней видно, нужна ли перезагрузка после
+     обновления service worker. Поднимается tools/bump-version.mjs вместе с CACHE. -->
+<meta name="shell-version" content="486">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -624,6 +644,6 @@
 </div>
 
 <div class="toast" id="toast" hidden></div>
-<script src="/app.js?v=517" type="module"></script>
+<script src="/app.js?v=519" type="module"></script>
 </body>
 </html>
