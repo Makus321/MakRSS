@@ -97,24 +97,90 @@ async function load() {
   }
 }
 
+/**
+ * Свой диалог ввода: нативный prompt блокируется расширениями и не показывает,
+ * какой именно пользователь меняется.
+ */
+function askAdminValue(title, value = '', secret = false) {
+  return new Promise((resolve) => {
+    const box = document.createElement('div');
+    box.className = 'admin-ask';
+    box.innerHTML = `<form class="admin-ask-box">
+      <h3></h3>
+      <input type="${secret ? 'password' : 'text'}" autocomplete="${secret ? 'new-password' : 'off'}">
+      <div class="admin-ask-actions">
+        <button class="btn" type="button" data-answer="cancel">Отмена</button>
+        <button class="btn primary" type="submit">Готово</button>
+      </div>
+    </form>`;
+    box.querySelector('h3').textContent = title;
+    const input = box.querySelector('input');
+    input.value = value;
+    const close = (result) => { box.remove(); resolve(result); };
+    box.querySelector('[data-answer="cancel"]').addEventListener('click', () => close(null));
+    box.addEventListener('click', (event) => { if (event.target === box) close(null); });
+    box.querySelector('form').addEventListener('submit', (event) => { event.preventDefault(); close(input.value); });
+    document.body.append(box);
+    input.focus();
+    input.select();
+  });
+}
+
+/** Свой вопрос «да/нет»: заменяет confirm с двумя кнопками и понятным текстом. */
+function askAdminConfirm(title, text, okLabel = 'Удалить') {
+  return new Promise((resolve) => {
+    const box = document.createElement('div');
+    box.className = 'admin-ask';
+    box.innerHTML = `<div class="admin-ask-box">
+      <h3></h3>
+      <p></p>
+      <div class="admin-ask-actions">
+        <button class="btn" type="button" data-answer="cancel">Отмена</button>
+        <button class="btn danger" type="button" data-answer="ok"></button>
+      </div>
+    </div>`;
+    box.querySelector('h3').textContent = title;
+    box.querySelector('p').textContent = text;
+    box.querySelector('[data-answer="ok"]').textContent = okLabel;
+    const close = (result) => { box.remove(); resolve(result); };
+    box.querySelector('[data-answer="cancel"]').addEventListener('click', () => close(false));
+    box.querySelector('[data-answer="ok"]').addEventListener('click', () => close(true));
+    box.addEventListener('click', (event) => { if (event.target === box) close(false); });
+    document.addEventListener('keydown', function onKey(event) {
+      if (event.key !== 'Escape') return;
+      document.removeEventListener('keydown', onKey);
+      close(false);
+    });
+    document.body.append(box);
+    box.querySelector('[data-answer="ok"]').focus();
+  });
+}
+
 async function act(action, id) {
   const user = users.find((u) => u.id === id);
   if (!user) return;
   const body = { id, action };
   try {
     if (action === 'password') {
-      const value = prompt(`Новый пароль для «${user.login}» (не короче 4 символов):`);
+      const value = await askAdminValue(`Новый пароль для «${user.login}» (не короче 4 символов)`, '', true);
       if (!value) return;
       body.password = value;
     } else if (action === 'rename') {
-      const value = prompt(`Новый логин вместо «${user.login}»:`, user.login);
+      const value = await askAdminValue(`Новый логин вместо «${user.login}»`, user.login);
       if (!value || value === user.login) return;
       body.login = value;
     } else if (action === 'role') {
       body.role = user.role === 'admin' ? 'user' : 'admin';
     } else if (action === 'delete') {
-      if (!confirm(`Удалить пользователя «${user.login}»?`)) return;
-      body.purge = confirm('Удалить вместе с его подписками и статьями? OK — удалить данные, Отмена — оставить папку на диске.');
+      // Один вопрос с явным выбором: раньше было два confirm подряд, и второй
+      // («удалить данные?») появлялся уже после первого «да».
+      const confirmed = await askAdminConfirm('Удалить пользователя', `Удалить «${user.login}»?`, 'Удалить');
+      if (!confirmed) return;
+      body.purge = await askAdminConfirm(
+        `Данные «${user.login}»`,
+        'Удалить вместе с подписками и статьями? «Отмена» оставит папку на диске.',
+        'Удалить данные',
+      );
     }
     const payload = await api('/api/admin/user', body);
     message($('#users-msg'), action === 'delete' ? `пользователь «${user.login}» удалён${body.purge ? ' вместе с данными' : ''}`
@@ -125,9 +191,17 @@ async function act(action, id) {
   }
 }
 
-$('#users').addEventListener('click', (event) => {
+$('#users').addEventListener('click', async (event) => {
   const button = event.target.closest('[data-act]');
-  if (button && !button.disabled) act(button.dataset.act, button.dataset.id);
+  if (!button || button.disabled) return;
+  // Пока запрос идёт, кнопка заблокирована: иначе двойной клик отправлял две
+  // команды (например, дважды удалял пользователя).
+  button.disabled = true;
+  try {
+    await act(button.dataset.act, button.dataset.id);
+  } finally {
+    button.disabled = false;
+  }
 });
 
 $('#create-btn').addEventListener('click', async () => {
@@ -172,12 +246,16 @@ $('#logout').addEventListener('click', async () => {
 
 // ---------------------------------------------------------------- оформление
 
-const savedTheme = localStorage.getItem('rss.admin.theme');
-if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+// В приватном режиме обращение к localStorage бросает исключение — без try
+// вся страница админки падала до загрузки списка пользователей.
+try {
+  const savedTheme = localStorage.getItem('rss.admin.theme');
+  if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+} catch { /* хранилище недоступно — останется тема по умолчанию */ }
 $('#theme').addEventListener('click', () => {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
-  localStorage.setItem('rss.admin.theme', next);
+  try { localStorage.setItem('rss.admin.theme', next); } catch { /* не сохранилось */ }
 });
 
 load();

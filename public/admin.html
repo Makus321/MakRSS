@@ -35,6 +35,16 @@
   .btn.primary:hover { filter:brightness(1.08); color:#fff; }
   .btn.danger:hover { border-color:var(--danger); color:var(--danger); }
   .btn:disabled { opacity:.5; cursor:default; }
+/* Свои диалоги вместо prompt/confirm: нативные окна блокируются расширениями
+   и не показывают, какой пользователь меняется. */
+.admin-ask { position:fixed; inset:0; background:rgba(0,0,0,.55); display:grid; place-items:center; z-index:50; padding:16px; }
+.admin-ask-box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; width:min(420px,100%); display:grid; gap:10px; }
+.admin-ask-box h3 { margin:0; font-size:var(--fs-16); }
+.admin-ask-box p { margin:0; color:var(--muted); font-size:var(--fs-13); line-height:1.45; }
+.admin-ask-box input { width:100%; box-sizing:border-box; background:var(--panel-2); border:1px solid var(--line); border-radius:8px; padding:8px 10px; color:var(--text); font-size:var(--fs-14); }
+.admin-ask-box input:focus { border-color:var(--accent); outline:none; }
+.admin-ask-actions { display:flex; gap:8px; justify-content:flex-end; }
+.btn.danger { border-color:var(--danger); color:var(--danger); }
   .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
   .grid-form { display:grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap:10px; align-items:end; }
   .grid-form.single { grid-template-columns: 1fr; }
@@ -93,7 +103,7 @@
       <h2>Новый пользователь</h2>
       <div class="grid-form">
         <label class="field">Логин<input id="new-login" spellcheck="false" placeholder="например, admin"></label>
-        <label class="field">Пароль<input id="new-pass" type="text" spellcheck="false" placeholder="не короче 4 символов"></label>
+        <label class="field">Пароль<input id="new-pass" type="password" autocomplete="new-password" spellcheck="false" placeholder="не короче 4 символов"></label>
         <label class="field">Роль
           <select id="new-role">
             <option value="user">пользователь</option>
