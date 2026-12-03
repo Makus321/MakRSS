@@ -621,7 +621,12 @@ select:hover, select:focus, select:active { border-radius: 8px; border-color: va
 .flag.a-refetch:disabled svg { animation: app-spin 1s linear infinite; }
 /* Карточка: слева картинка, рядом заголовок со сведениями, а краткий текст —
    во всю ширину под ними, чтобы под картинкой не оставалось пустого места. */
-.a-head { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 8px; padding: 9px 46px 9px 12px; cursor: pointer; align-items: start; }
+:root { --actions-gap: 46px; }              /* место под плавающие кнопки справа */
+@media (max-width: 900px) { :root { --actions-gap: 50px; } }
+.a-head { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 8px;
+  /* Отступ справа берём из переменной: раньше он был прописан в нескольких медиа-правилах,
+     и при смене плотности списка кнопки наезжали на заголовок. */
+  padding: 9px var(--actions-gap) 9px 12px; cursor: pointer; align-items: start; }
 .article.has-thumb .a-head { column-gap: 10px; }
 .a-thumb { grid-column: 1; grid-row: 1; }
 .a-main { grid-column: 2; grid-row: 1; min-width: 0; }
@@ -687,7 +692,8 @@ select:hover, select:focus, select:active { border-radius: 8px; border-color: va
 /* На сенсорном экране наведения нет: там кнопки проявляются, когда прокрутка
    остановилась, и снова тускнеют при следующем движении списка. */
 
-.a-actions button, .a-actions a.icon-btn {
+.a-actions button,
+.a-actions .icon-btn {
   width: 26px; height: 22px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
   /* Фон карточки и панели близки — кнопкам даём более плотную подложку и тень,
      чтобы они не растворялись в статье. */
@@ -695,7 +701,8 @@ select:hover, select:focus, select:active { border-radius: 8px; border-color: va
   box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
   color: var(--text); cursor: pointer; font-size: var(--fs-12); text-decoration: none; box-sizing: border-box;
 }
-.a-actions button:hover, .a-actions a.icon-btn:hover { color: var(--accent); border-color: var(--accent); }
+.a-actions button:hover,
+.a-actions .icon-btn:hover { color: var(--accent); border-color: var(--accent); }
 .a-actions button.on { color: var(--star); border-color: var(--star); }
 /* «Следующая статья» показывается только в плавающих кнопках на телефоне. */
 .a-actions .a-next { display: none; }
@@ -857,7 +864,7 @@ body.dragging .tree-tail { display: flex; }
 .toast.top { bottom: auto; top: 14px; }
 
 @media (max-width: 900px) {
-  .a-head { padding-right: 50px; }
+  .a-head { padding-right: var(--actions-gap); }
 }
 
 /* ---------------------------------------------------------------- телефон */
@@ -1077,11 +1084,12 @@ body.logged-out #login-modal .modal-box { margin: 8vh auto 0; }
   #theme-toggle { display: none; }
   /* Кнопки действий в статье крупнее: пальцем в мелкие не попасть. */
   .a-actions { gap: 2px; }
-  .a-actions button, .a-actions a.icon-btn {
+  .a-actions button,
+.a-actions .icon-btn {
     width: 40px; height: 36px; border-radius: 9px;
     font-size: var(--fs-17);
   }
-  .a-head { padding-right: 50px; }
+  .a-head { padding-right: var(--actions-gap); }
 }
 
 /* Сенсорные экраны (телефоны, планшеты, раскладные): кнопки крупные, карточка
@@ -1092,12 +1100,13 @@ body.logged-out #login-modal .modal-box { margin: 8vh auto 0; }
   #theme-toggle { display: none; }
   #tune-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; }
   .a-actions { gap: 2px; }
-  .a-actions button, .a-actions a.icon-btn {
+  .a-actions button,
+.a-actions .icon-btn {
     width: 40px; height: 36px; border-radius: 9px;
     font-size: var(--fs-17);
   }
   .article.compact { min-height: 132px; }
-  .a-head { padding-right: 50px; }
+  .a-head { padding-right: var(--actions-gap); }
 }
 
 /* Ряд картинок: пустые ячейки не нужны, а «ждущая» подложка исчезает, когда
@@ -1297,7 +1306,7 @@ body.logged-out #login-modal .modal-box { margin: 8vh auto 0; }
 /* Плотность списка: «компактно» — как есть, «свободно» — просторнее карточки.
    Размер текста при этом не меняется: за него отвечает отдельная настройка. */
 .list.comfortable .article { margin-bottom: 12px; border-radius: 10px; }
-.list.comfortable .a-head { padding: 12px 50px 12px 14px; row-gap: 8px; }
+.list.comfortable .a-head { padding: 12px var(--actions-gap) 12px 14px; row-gap: 8px; }
 .list.comfortable .a-title { margin-bottom: 6px; }
 .list.comfortable .a-excerpt { margin-top: 4px; }
 .list.comfortable .a-body { padding: 6px 16px 18px; font-size: var(--font-article); }
@@ -1307,7 +1316,7 @@ body.logged-out #login-modal .modal-box { margin: 8vh auto 0; }
   прокрутить выше середины экрана, и отметка «прочитано» при прокрутке не срабатывает. */
   .list.comfortable { padding: 6px 2px calc(100dvh + 60px); }
   .list.comfortable .article { margin-bottom: 10px; }
-  .list.comfortable .a-head { padding: 12px 46px 12px 12px; row-gap: 8px; }
+  .list.comfortable .a-head { padding: 12px var(--actions-gap) 12px 12px; row-gap: 8px; }
   .list.comfortable .a-excerpt { margin-top: 4px; }
   .list.comfortable .a-body { padding: 4px 12px 14px; }
 }
@@ -1495,25 +1504,35 @@ body.lightbox-open { overflow: hidden; }
    многоточием, а плашка с логином уезжала за край. Переносим её на новую строку,
    кнопки («Выйти из аккаунта», «Закрыть») тоже переносятся, если не помещаются. */
 @media (max-width: 560px) {
+  /* Шапка окна — grid (см. .modal-head выше), а здесь раньше стояли flex-правила:
+     на grid-контейнере они ничего не делали, и на узком экране плашка логина с
+     кнопками вылезала за край. Раскладываем по строкам настоящей сеткой. */
   .modal-head {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr);
     row-gap: 8px;
-    align-items: flex-start;
+    align-items: start;
   }
   .modal-head h3 {
-    display: block;           /* плашка логина встаёт отдельной строкой под заголовком */
-    flex: 1 1 100%;
-    white-space: normal;      /* иначе плашка логина обрезалась вместе с заголовком */
+    grid-column: 1;
+    grid-row: 1;
+    display: block;
+    white-space: normal;
     overflow: visible;
     text-overflow: clip;
   }
+  .modal-head .settings-build { grid-column: 1; grid-row: 2; }
   .modal-head .who-badge {
-    display: flex;            /* блочная — значит с новой строки */
+    display: flex;            /* плашка логина — отдельной строкой под заголовком */
     width: fit-content;
     margin: 6px 0 0;
     max-width: 100%;
   }
-  .modal-head .head-actions { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-end; }
+  .modal-head .head-actions {
+    grid-column: 1;
+    grid-row: 3;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
   .modal-head .head-actions .btn { flex: 1 1 auto; }
 }
 /* Окно ввода (вместо window.prompt): поле на всю ширину окна, как в форме входа. */

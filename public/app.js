@@ -5732,16 +5732,30 @@ function setupMobile() {
   let startY = 0;
   let startTime = 0;
   let tracking = false;
+  // Свайп не должен срабатывать поверх модалок, в тексте кода и в полях ввода:
+  // там горизонтальный жест — это выделение, прокрутка или нечто своё.
+  const swipeIgnored = (node) => {
+    const el = node instanceof Element ? node : null;
+    if (!el) return false;
+    return Boolean(el.closest(
+      '.modal:not([hidden]), #login-modal:not([hidden]), .lightbox:not([hidden]), #head-menu:not([hidden]), pre, code, input, textarea, select',
+    ));
+  };
   document.addEventListener('touchstart', (event) => {
     if (event.touches.length !== 1) { tracking = false; return; }
+    if (swipeIgnored(event.target)) { tracking = false; return; }
     startX = event.touches[0].clientX;
     startY = event.touches[0].clientY;
     startTime = Date.now();
     tracking = true;
   }, { passive: true });
+  // Жест отменили (пришло второе касание, звонок, уведомление) — сбрасываем.
+  // Без этого следующее касание считалось продолжением старого свайпа.
+  document.addEventListener('touchcancel', () => { tracking = false; }, { passive: true });
   document.addEventListener('touchend', (event) => {
     if (!tracking) return;
     tracking = false;
+    if (swipeIgnored(event.target)) return;
     const touch = event.changedTouches[0];
     const dx = touch.clientX - startX;
     const dy = touch.clientY - startY;
