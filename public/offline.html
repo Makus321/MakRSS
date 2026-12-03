@@ -68,18 +68,23 @@
   const statusEl = document.getElementById('status');
   const button = document.getElementById('retry');
   let attempt = 0;
-  let timer = null;
+  let timer = null;         // таймер повтора
+  let starter = null;       // таймер первой проверки
+  let inFlight = null;      // текущая проверка: две сразу не запускаем
 
   const say = (text) => { statusEl.textContent = text || ''; };
 
   async function check() {
+    // Проверка уже идёт — второй запрос не нужен: раньше нажатие «Повторить»
+    // во время первой проверки запускало вторую, и цикл опроса удваивался.
+    if (inFlight) return;
     attempt += 1;
     say(attempt === 1 ? 'Проверяю связь…' : `Попытка ${attempt}: проверяю связь…`);
     const controller = new AbortController();
+    inFlight = controller;
     const timeout = setTimeout(() => controller.abort(), 6000);
     try {
       const res = await fetch('/api/session', { cache: 'no-store', signal: controller.signal });
-      clearTimeout(timeout);
       if (res.ok) {
         say('Связь есть — открываю читалку…');
         location.replace('/');
@@ -87,24 +92,35 @@
       }
       say('Сервер ответил ошибкой — попробую ещё раз');
     } catch {
+      say(controller.signal.aborted ? 'Проверка прервана — попробую снова' : 'Связи пока нет — попробую снова через 10 секунд');
+    } finally {
       clearTimeout(timeout);
-      say('Связи пока нет — попробую снова через 10 секунд');
+      if (inFlight === controller) inFlight = null;
     }
+    // Если страницу закрывают, повтор больше не нужен.
+    if (!document.body) return;
     clearTimeout(timer);
     timer = setTimeout(check, 10000);
   }
 
   button.addEventListener('click', () => {
     clearTimeout(timer);
+    clearTimeout(starter);      // первая проверка по таймеру больше не нужна
+    starter = null;
     button.disabled = true;
     check().finally(() => { button.disabled = false; });
   });
   window.addEventListener('online', () => {
     clearTimeout(timer);
+    clearTimeout(starter);
+    starter = null;
     check();
   });
+  // Уходя со страницы, прерываем незавершённую проверку.
+  window.addEventListener('pagehide', () => { inFlight?.abort(); });
   // Первая проверка сразу: иногда сеть уже есть, а страница пришла из кэша.
-  setTimeout(check, 600);
+  // Таймер сохраняем, чтобы его можно было отменить кнопкой.
+  starter = setTimeout(check, 600);
 </script>
 </body>
 </html>
