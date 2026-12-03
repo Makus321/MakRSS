@@ -95,6 +95,7 @@ function askPrompt(title, text, initial = '') {
 }
 
 import { splitSrcset } from './srcset.js';
+import { mergeSettings } from './settings-merge.js';
 
 const PREF_KEY = 'rss.prefs';
 // Раз в час читалка в фоне просит сервер докачать полные тексты и прогревает
@@ -104,6 +105,7 @@ const COLLAPSE_KEY = 'rss.collapsed';
 
 const state = {
   data: { feeds: [], folders: [], items: [], counts: { all: 0, unread: 0, starred: 0 }, fetching: {} },
+  // Значения по умолчанию: на них опирается весь остальной код.
   settings: { authEnabled: false, envAuth: false, user: '', fever: null, fetchFull: true, defaultView: 'compact-thumb', defaultLines: 4, defaultWidth: 100, telegram: {} },
   session: { authRequired: false, authenticated: true },
   view: { type: 'unread', id: null },   // unread | starred | feed | folder (all — только как запасной)
@@ -143,6 +145,19 @@ const state = {
   drag: null,
   loadingBodies: false,
 };
+
+/**
+ * Применяет настройки с сервера, не подменяя объект целиком.
+ *
+ * Раньше было `state.settings = payload.settings`: если сервер отвечал без
+ * настроек (или отдавал null), весь остальной код падал на `settings.defaultLines`.
+ * Теперь берём только объект и только известные поля, остальное — из значений
+ * по умолчанию.
+ */
+function applySettings(payload) {
+  state.settings = mergeSettings(state.settings, payload);
+  return state.settings;
+}
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
@@ -4606,7 +4621,7 @@ async function openSettings() {
   startSettingsRefresh();
   try {
     const payload = await api('/api/settings');
-    if (payload?.settings) state.settings = payload.settings;
+    if (payload?.settings) applySettings(payload);
   } catch { /* покажем то, что уже есть */ }
   try {
     fillSettingsForm();
@@ -4739,7 +4754,7 @@ function startSettingsRefresh() {
   settingsTimer = setInterval(async () => {
     if ($('#settings-modal').hidden) { stopSettingsRefresh(); return; }
     try {
-      state.settings = (await api('/api/settings')).settings;
+      applySettings(await api('/api/settings'));
       // Подтягиваем и основное окно, чтобы счётчики докачки нигде не расходились.
       if (state.settings.fetching) { state.data.fetching = state.settings.fetching; renderToolbar(); }
       renderQueueInfo();
@@ -4840,7 +4855,7 @@ $('#set-keep-days').addEventListener('change', async (event) => {
   const days = Number(event.target.value);
   try {
     const payload = await api('/api/settings', { keepReadDays: days });
-    if (payload?.settings) state.settings = payload.settings;
+    if (payload?.settings) applySettings(payload);
     toast(days === 7 ? 'Прочитанное хранится 1 неделю' : `Прочитанное хранится ${days / 7} нед.`);
   } catch (err) { toast(err.message, true); }
 });
@@ -4849,7 +4864,7 @@ $('#set-comment-hold').addEventListener('change', async (event) => {
   const seconds = Math.min(90, Math.max(5, Math.round(Number(event.target.value) || 5)));
   try {
     const payload = await api('/api/settings', { commentNewSeconds: seconds });
-    if (payload?.settings) state.settings = payload.settings;
+    if (payload?.settings) applySettings(payload);
     toast(`Подсветка новых комментариев: ${seconds} секунд`);
   } catch (err) { toast(err.message, true); }
 });
@@ -4916,7 +4931,7 @@ $('#set-refresh').addEventListener('change', async (e) => {
   const minutes = Math.min(1440, Math.max(1, Number(e.target.value) || 10));
   try {
     const payload = await api('/api/settings', { refreshMinutes: minutes });
-    state.settings = payload.settings;
+    applySettings(payload);
   if ($('#refresh-info')) $('#refresh-info').textContent = '';
     toast(`Ленты будут обновляться каждые ${minutes} мин`);
   } catch (err) { toast(err.message, true); }
@@ -4979,7 +4994,7 @@ $('#save-tg').addEventListener('click', async () => {
   if (!token) { toast('Вставьте токен бота', true); return; }
   try {
     const payload = await api('/api/settings', { telegramToken: token });
-    state.settings = payload.settings;
+    applySettings(payload);
     $('#set-tg-token').value = '';
     renderTelegramInfo();
     toast(payload.telegram?.username ? `Бот подключён: @${payload.telegram.username}` : 'Токен сохранён');
@@ -4987,7 +5002,7 @@ $('#save-tg').addEventListener('click', async () => {
 });
 $('#clear-tg').addEventListener('click', async () => {
   try {
-    state.settings = (await api('/api/settings', { telegramToken: '' })).settings;
+    applySettings(await api('/api/settings', { telegramToken: '' }));
     renderTelegramInfo();
     toast('Токен убран');
   } catch (err) { toast(err.message, true); }
@@ -5156,7 +5171,7 @@ $('#login-pass').addEventListener('keydown', (event) => { if (event.key === 'Ent
 // ---------------------------------------------------------------- загрузка
 
 async function loadSettings() {
-  try { state.settings = (await api('/api/settings')).settings; } catch { /* недоступно до входа */ }
+  try { applySettings(await api('/api/settings')); } catch { /* недоступно до входа */ }
 }
 
 /**
