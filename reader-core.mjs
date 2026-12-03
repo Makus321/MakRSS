@@ -183,7 +183,7 @@ const HABR_RSS_RE = /^https?:\/\/(?:www\.)?habr\.com\/ru\/rss\/(?:articles|all|t
 // когда картинка пришла через прокси сайта с другим размером (iXBT: /fit-in/500x/).
 // 8: убираем постеры видео — прокси сайтов отдаёт на них 404, и в статье
 // оставалась пустая рамка «Не загрузилась — повторить».
-const CLEANUP_VERSION = 13;
+const CLEANUP_VERSION = 14;
 // Версия сохранённых полных текстов. Когда меняется разбор страницы (картинки,
 // видео), старые тексты надо перекачать — иначе они остаются в прежнем виде.
 const BODY_VERSION = 19;   // 19: чистка сохранённых тел на месте (18 уже стояла в данных после перекачки)
@@ -4616,7 +4616,7 @@ async function cleanupStoredBodies() {
         if (!html || typeof html !== 'string') continue;
         // Анонсы («Читайте ещё материалы по теме»), битые кандидаты srcset и
         // пустые рамки убираем тем же кодом, что и при разборе страницы.
-        let cleaned = cleanupArticleBody(html, item.link ?? feed?.url ?? '');
+        let cleaned = cleanupArticleBody(html, item.link ?? feed?.url ?? '', item.image ?? '');
         // Комментарии и значки достижений в уже сохранённых текстах: у iXBT
         // блок комментариев оказывался прямо в теле новости.
         if (/comments?(?:-header|-static-list|-list|-block|-section)|comment-tone|achievement/i.test(cleaned)) {

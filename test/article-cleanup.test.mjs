@@ -68,3 +68,28 @@ test('обычная статья не страдает от чистки', () =
   assert.match(out, /Первый абзац статьи/);
   assert.match(out, /<img src="https:\/\/cdn\.example\/a\.png"/);
 });
+
+
+test('вставленная обложка не дублирует первую картинку статьи', () => {
+  const cover = 'https://cdn.example/cover.png';
+  const html = `<figure><img src="${cover}" alt=""></figure>
+    <h1>Заголовок</h1>
+    <figure><img src="https://cdn.example/inline.png" alt=""></figure>
+    <p>Первый абзац статьи, достаточно длинный для проверки.</p>`;
+  const out = cleanupArticleBody(html, 'https://cdn.example/a', cover);
+  assert.ok(!out.includes(cover), 'обложка осталась второй картинкой');
+  assert.ok(out.includes('inline.png'), 'первая картинка статьи потеряна');
+});
+
+test('заголовок оказывается перед картинкой', () => {
+  const html = '<figure><img src="https://cdn.example/cover.png" alt=""></figure><h1>Заголовок</h1><p>Текст статьи, который должен остаться на месте после чистки.</p>';
+  const out = cleanupArticleBody(html, 'https://cdn.example/a');
+  assert.ok(out.indexOf('<h1>') < out.indexOf('<figure>'), 'картинка по-прежнему выше заголовка: ' + out.slice(0, 120));
+});
+
+test('одиночная обложка без дубля остаётся', () => {
+  const cover = 'https://cdn.example/cover.png';
+  const html = `<h1>Заголовок</h1><figure><img src="${cover}" alt=""></figure><p>Текст статьи без других картинок.</p>`;
+  const out = cleanupArticleBody(html, 'https://cdn.example/a', cover);
+  assert.ok(out.includes(cover), 'единственная картинка удалена');
+});
