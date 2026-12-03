@@ -22,14 +22,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MAK RSS Reader</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23f97316'/><circle cx='10' cy='22' r='3' fill='white'/><path d='M7 14a11 11 0 0 1 11 11' stroke='white' stroke-width='3.4' fill='none' stroke-linecap='round'/><path d='M7 7a18 18 0 0 1 18 18' stroke='white' stroke-width='3.4' fill='none' stroke-linecap='round'/></svg>">
-<link rel="stylesheet" href="/style.css?v=397">
+<link rel="stylesheet" href="/style.css?v=398">
 <!-- Установка на домашний экран телефона (PWA) -->
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="#f97316">
 <!-- Версия оболочки в этой странице: по ней видно, нужна ли перезагрузка после
      обновления service worker. Поднимается tools/bump-version.mjs вместе с CACHE. -->
-<meta name="shell-version" content="513">
+<meta name="shell-version" content="514">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -199,7 +199,7 @@
 </div>
 
 <!-- Подтверждение действия -->
-<div class="modal" id="confirm-modal" hidden>
+<div class="modal" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title" hidden>
   <div class="modal-box confirm-box">
     <div class="modal-head"><h3 id="confirm-title">Подтверждение</h3></div>
     <div class="modal-body">
@@ -214,12 +214,12 @@
 
 <!-- Окно ввода вместо window.prompt: на телефоне в установленном приложении
      системный prompt может не показываться, и действие выполнялось с пустым значением. -->
-<div class="modal" id="prompt-modal" hidden>
+<div class="modal" id="prompt-modal" role="dialog" aria-modal="true" aria-labelledby="prompt-title" hidden>
   <div class="modal-box confirm-box">
     <div class="modal-head"><h3 id="prompt-title">Ввод</h3></div>
     <div class="modal-body">
       <p class="confirm-text" id="prompt-text"></p>
-      <label class="row-line"><input type="text" id="prompt-input" autocomplete="off" enterkeyhint="done"></label>
+      <label class="row-line">Значение<input type="text" id="prompt-input" autocomplete="off" enterkeyhint="done"></label>
       <div class="btn-row">
         <button class="btn primary" id="prompt-ok">Готово</button>
         <button class="btn" id="prompt-cancel">Отмена</button>
@@ -229,10 +229,10 @@
 </div>
 
 <!-- Настройки -->
-<div class="modal" id="settings-modal" hidden>
+<div class="modal" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
   <div class="modal-box">
     <div class="modal-head">
-      <h3>Настройки <span class="settings-loading" id="settings-loading" hidden>загрузка…</span>
+      <h3 id="settings-title">Настройки <span class="settings-loading" id="settings-loading" hidden>загрузка…</span>
         <span class="who-badge" id="settings-who" hidden></span></h3>
       <div class="muted settings-build" id="settings-server-build" hidden></div>
       <div class="head-actions">
@@ -578,10 +578,10 @@
 </div>
 
 <!-- Фильтры лент -->
-<div class="modal" id="filters-modal" hidden>
+<div class="modal" id="filters-modal" role="dialog" aria-modal="true" aria-labelledby="filters-title" hidden>
   <div class="modal-box">
     <div class="modal-head">
-      <h3>Фильтры лент</h3>
+      <h3 id="filters-title">Фильтры лент</h3>
       <button class="btn" id="filters-close">Закрыть</button>
     </div>
     <div class="modal-body">
@@ -594,10 +594,10 @@
 </div>
 
 <!-- Новая подписка -->
-<div class="modal" id="add-modal" hidden>
+<div class="modal" id="add-modal" role="dialog" aria-modal="true" aria-labelledby="add-title" hidden>
   <div class="modal-box small">
     <div class="modal-head">
-      <h3>Новая подписка</h3>
+      <h3 id="add-title">Новая подписка</h3>
       <button class="btn" id="add-close">Закрыть</button>
     </div>
     <div class="modal-body">
@@ -605,21 +605,21 @@
         <input id="add-input" type="text" placeholder="example.com, https://t.me/канал или habr.com" autocomplete="off" spellcheck="false">
       </label>
       <div class="btn-row"><button class="btn primary" id="add-check">Добавить</button></div>
-      <div class="queue-info" id="add-result"></div>
+      <div class="queue-info" id="add-result" role="status" aria-live="polite"></div>
       <div class="add-candidates" id="add-candidates"></div>
     </div>
   </div>
 </div>
 
 <!-- Вход -->
-<div class="modal" id="login-modal" hidden>
+<div class="modal" id="login-modal" role="dialog" aria-modal="true" aria-labelledby="login-title" hidden>
   <div class="modal-box small">
-    <div class="modal-head"><h3>Вход в MAK RSS Reader</h3></div>
+    <div class="modal-head"><h3 id="login-title">Вход в MAK RSS Reader</h3></div>
     <div class="modal-body">
       <label class="row-line">Логин <input id="login-user" type="text" autocomplete="username"></label>
         <label class="row-line">Пароль <input id="login-pass" type="password" autocomplete="current-password"></label>
         <label class="row-line check"><input type="checkbox" id="login-remember" checked> запомнить меня на 30 дней</label>
-      <div class="login-error" id="login-error"></div>
+      <div class="login-error" id="login-error" role="alert"></div>
       <div class="btn-row"><button class="btn primary" id="login-submit">Войти</button></div>
     </div>
     <div class="splash-version" id="splash-version">Версия 1.0</div>
@@ -627,7 +627,7 @@
 </div>
 
 <!-- Просмотр картинки: открывается кликом по изображению в статье -->
-<div class="lightbox" id="lightbox" hidden>
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Просмотр картинки" hidden>
   <figure class="lightbox-frame" id="lightbox-frame">
     <img id="lightbox-img" alt="" decoding="async">
     <button class="lightbox-share" id="lightbox-share" type="button"
@@ -639,11 +639,11 @@
 <div class="app-loader" id="app-loader" hidden>
   <div class="app-loader-inner">
     <span class="app-spinner" aria-hidden="true"></span>
-    <span class="app-loader-text" id="app-loader-text">Загрузка…</span>
+    <span class="app-loader-text" id="app-loader-text" role="status" aria-live="polite">Загрузка…</span>
   </div>
 </div>
 
-<div class="toast" id="toast" hidden></div>
-<script src="/app.js?v=546" type="module"></script>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="/app.js?v=547" type="module"></script>
 </body>
 </html>

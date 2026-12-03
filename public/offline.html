@@ -39,6 +39,12 @@
   }
   button:disabled { opacity: .6; cursor: default; }
   button:active { transform: translateY(1px); }
+  /* Видимый фокус: страницу открывают и с клавиатуры, а стандартное кольцо
+     на цветной кнопке почти незаметно. */
+  button:focus-visible, a:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) {
+    button:active { transform: none; }
+  }
   .status { margin-top: 12px; font-size: 12px; color: var(--muted); min-height: 16px; }
   .hint { margin-top: 14px; font-size: 12px; color: var(--muted); }
 </style>
@@ -49,7 +55,7 @@
     <h1>Нет связи с сервером</h1>
     <p>Читалка не смогла подключиться. Проверьте интернет — как только связь появится, страница обновится сама.</p>
     <button id="retry" type="button">Повторить</button>
-    <div class="status" id="status"></div>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
     <div class="hint">Открыто из кэша приложения. Статьи, которые уже были загружены, появятся после подключения.</div>
   </main>
 <script>
