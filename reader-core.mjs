@@ -43,7 +43,7 @@ import { parseXml, localName, elementChildren } from './lib/xml.mjs';
 import { fullTextVerdict } from './lib/fulltext-check.mjs';
 import { imageSize } from './lib/imagesize.mjs';
 import {
-  extractArticle, looksLikePageChrome, stripTrackerImages, stripCommentBlocks, imageIdentity,
+  extractArticle, looksLikePageChrome, stripTrackerImages, stripCommentBlocks, imageIdentity, pageCover,
 } from './lib/readability.mjs';
 // Порядок «заголовок, затем картинка» — общий для чистки и отдачи тела статьи.
 import { headingBeforeHero } from './lib/article-order.mjs';
@@ -1022,8 +1022,67 @@ async function refreshMany(feeds, opts = {}) {
   for (const r of results) if (r.id) lastAddedByFeed[r.id] = r.added ?? 0;
   // Счётчики комментариев обновляем после каждого обновления лент, в фоне.
   refreshCommentCounts().catch(() => {});
+  // Обложки для статей без картинки — тоже в фоне и по одной.
+  for (const feed of db.feeds) scheduleCoverWarm(feed.id);
   store.saveStateSoon();
   return results;
+}
+
+// ------------------------------------------------- обложки карточек
+//
+// У статьи без картинки в ленте обложка всё равно есть на странице (og:image).
+// Раньше её подтягивал только клиент — по одной видимой карточке и через полную
+// докачку текста. Здесь лёгкий вариант: после обновления ленты добираем обложки
+// для нескольких свежих статей, по одной за раз, чтобы не долбить сайт.
+
+const coverWarmQueue = new Map();     // «feedId|itemId» → { feedId, itemId, link }
+let coverWarmBusy = false;
+let coverWarmDone = 0;
+
+/** Ставит в очередь обложки для статей без картинки (не больше limit на ленту). */
+function scheduleCoverWarm(feedId, limit = 5) {
+  const feed = feedById(feedId);
+  // Telegram и подобные каналы не трогаем: у их og:image лежит аватар канала,
+  // а не картинка поста — в карточке появлялся бы чужой логотип.
+  if (!feed || String(feed.kind ?? '').startsWith('telegram')) return;
+  const list = (db.items[feedId] ?? []).filter((item) => !item.image && item.link).slice(0, limit);
+  for (const item of list) {
+    const key = `${feedId}|${item.id}`;
+    if (coverWarmQueue.has(key)) continue;
+    coverWarmQueue.set(key, { feedId, itemId: item.id, link: item.link });
+  }
+  if (coverWarmQueue.size) pumpCoverWarm();
+}
+
+async function pumpCoverWarm() {
+  if (coverWarmBusy) return;
+  coverWarmBusy = true;
+  try {
+    while (coverWarmQueue.size) {
+      const [key, job] = coverWarmQueue.entries().next().value;
+      coverWarmQueue.delete(key);
+      const found = findItem(job.itemId);
+      if (!found || found.feed.id !== job.feedId || found.item.image) continue;
+      try {
+        const page = await httpGet(job.link, { timeout: 20000, accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5' });
+        if (!page.ok) continue;
+        const cover = pageCover(page.text, page.finalUrl || job.link);
+        if (!cover) continue;
+        // Аватары и служебные значки — не обложки статей.
+        if (/(\/av\/|avatar|userpic|noavatar|\/icon)/i.test(cover)) continue;
+        if (found.feed.icon && cover === found.feed.icon) continue;
+        // Служебные превью сайта принимаем только после проверки, что они живые.
+        if (!usableImage(cover) && !(await reachableImage(cover))) continue;
+        found.item.image = cover;
+        found.item.coverTriedAt = new Date().toISOString();
+        coverWarmDone += 1;
+        store.saveStateSoon(600, { bump: false });
+      } catch { /* обложка не критична */ }
+      await new Promise((done) => setTimeout(done, 900));
+    }
+  } finally {
+    coverWarmBusy = false;
+  }
 }
 
 // ------------------------------------------------- докачка полного текста
@@ -2483,7 +2542,8 @@ async function applyTelegramToken(rawToken) {
 // --------------------------------------------------------------- медиа-кэш
 
 const MEDIA_TYPES = {
-  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp',
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.jpe': 'image/jpeg', '.jfif': 'image/jpeg',
+  '.png': 'image/png', '.webp': 'image/webp',
   '.gif': 'image/gif', '.avif': 'image/avif', '.mp4': 'video/mp4', '.pdf': 'application/pdf',
 };
 
@@ -2492,7 +2552,7 @@ const MEDIA_TYPES = {
 // каждый раз заново с внешнего сервера. Скачиваем один раз и отдаём со своего диска.
 
 const THUMB_MAX_BYTES = 4 * 1024 * 1024;
-const THUMB_EXT = /\.(jpe?g|png|gif|webp|avif)$/i;
+const THUMB_EXT = /\.(jpe?g|jfif|jpe|png|gif|webp|avif)$/i;
 
 /** Имя файла миниатюры по адресу картинки. */
 function thumbFileFor(source) {
@@ -2659,9 +2719,14 @@ async function serveThumb(req, res, url) {
       headers: { 'user-agent': UA, accept: 'image/*' },
       signal: AbortSignal.timeout(15000),
     });
-    const type = String(response.headers.get('content-type') ?? '');
-    if (!response.ok || !type.startsWith('image/')) { dropBody(response); throw new Error(`ответ ${response.status}`); }
+    const headerType = String(response.headers.get('content-type') ?? '');
+    if (!response.ok) { dropBody(response); throw new Error(`ответ ${response.status}`); }
     let buffer = await readLimited(response, THUMB_MAX_BYTES, 'миниатюра');
+    // Тип определяем и по первым байтам: часть сайтов отдаёт JPEG как
+    // application/octet-stream (Хабр: .jfif), и такая картинка считалась «не картинкой».
+    const sniffed = sniffImageType(buffer);
+    const type = headerType.startsWith('image/') ? headerType : sniffed;
+    if (!type) throw new Error('не картинка');
     // Анимированный GIF превращаем в статичную картинку — первый кадр.
     if (/gif/i.test(type)) buffer = firstGifFrame(buffer) ?? buffer;
 
@@ -2970,12 +3035,16 @@ async function serveImage(req, res, url) {
         response = await fetchImage(inner);
       }
     }
-    const type = String(response.headers.get('content-type') ?? '');
+    const headerType = String(response.headers.get('content-type') ?? '');
     // SVG некоторые сайты отдают как application/octet-stream: раньше такая
     // картинка считалась «не картинкой» и не показывалась вовсе.
-    const svgSource = looksLikeSvg(type, source, null) || /\.svg(?:$|[?#])/i.test(source);
-    if (!response.ok || (!type.startsWith('image/') && !svgSource)) { dropBody(response); throw new Error(`ответ ${response.status}`); }
+    const svgSource = looksLikeSvg(headerType, source, null) || /\.svg(?:$|[?#])/i.test(source);
+    if (!response.ok) { dropBody(response); throw new Error(`ответ ${response.status}`); }
     const buffer = await readLimited(response, IMG_MAX_BYTES, 'картинка');
+    // Тип по первым байтам: JPEG под именем .jfif приходит как octet-stream.
+    const sniffed = sniffImageType(buffer);
+    const type = headerType.startsWith('image/') ? headerType : sniffed;
+    if (!type && !svgSource && !looksLikeSvg(headerType, source, buffer)) throw new Error('не картинка');
     await mkdir(MEDIA_DIR, { recursive: true });
     if (svgSource || looksLikeSvg(type, source, buffer)) {
       const svg = sanitizeSvg(buffer.toString('utf8'));

@@ -2641,9 +2641,13 @@ function renderList() {
       img.src = fallback;
       return;
     }
-    if (img.dataset.letter) return;
-    img.dataset.letter = '1';
-    img.src = `data:image/svg+xml,${encodeURIComponent(letterPlaceholder(img.dataset.feed || ''))}`;
+    // Буква-заглушка должна возвращаться после каждой неудачной попытки:
+    // повторная загрузка настоящего превью снова падала, и карточка оставалась
+    // с невидимой битой картинкой — заглушка «появлялась и пропадала».
+    if (!img.dataset.letterSrc) {
+      img.dataset.letterSrc = `data:image/svg+xml,${encodeURIComponent(letterPlaceholder(img.dataset.feed || ''))}`;
+    }
+    if (img.getAttribute('src') !== img.dataset.letterSrc) img.src = img.dataset.letterSrc;
   }, true);
   requestCommentCounts();
   fillViewport();          // если карточек меньше экрана — догружаем сразу
