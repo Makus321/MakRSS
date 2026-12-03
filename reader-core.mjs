@@ -1946,6 +1946,10 @@ const dropBody = (response) => {
 };
 
 function readBody(req, limit = 2 * 1024 * 1024) {
+  // Предел проверяем: ноль, NaN или отрицательное значение означали бы
+  // «тело не принимается вовсе» либо «принимается сколько угодно».
+  const raw = Number(limit);
+  const cap = Number.isFinite(raw) && raw > 0 ? Math.min(raw, 32 * 1024 * 1024) : 2 * 1024 * 1024;
   // Контроллер мог уже прочитать тело (например, чтобы понять, чей ключ Fever).
   if (typeof req.__body === 'string') return Promise.resolve(req.__body);
   return new Promise((resolve, reject) => {
@@ -1976,7 +1980,7 @@ function readBody(req, limit = 2 * 1024 * 1024) {
     const onData = (chunk) => {
       if (settled) return;
       size += chunk.length;
-      if (size > limit) {
+      if (size > cap) {
         // Тело больше предела: отпускаем буферы и отвечаем 413. Соединение не
         // рвём сразу — иначе клиент не успевает получить ответ; но если он
         // продолжает слать (больше четырёх пределов), рвём, чтобы не тянуть.
@@ -1984,7 +1988,7 @@ function readBody(req, limit = 2 * 1024 * 1024) {
         const error = new Error('слишком большое тело запроса');
         error.statusCode = 413;
         fail(error);
-        if (size > limit * 4 && typeof req.destroy === 'function') req.destroy();
+        if (size > cap * 4 && typeof req.destroy === 'function') req.destroy();
         else if (typeof req.resume === 'function') req.resume();
         return;
       }

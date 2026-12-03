@@ -101,6 +101,8 @@ async function serveStaticFromPublic(req, res, url) {
     res.writeHead(200, {
       'content-type': MIME[ext],
       'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=86400',
+      // Браузер не должен угадывать тип: иначе .txt с разметкой открывался как HTML.
+      'x-content-type-options': 'nosniff',
     });
     if (req.method === 'HEAD') { res.end(); return true; }
     res.end(data);
@@ -185,15 +187,27 @@ async function stopCore(userId) {
   const targetState = path.join(target, 'state.json');
   if (!existsSync(legacyState) || existsSync(targetState)) return false;
   await mkdir(target, { recursive: true });
-  for (const name of ['state.json', 'content', 'media']) {
+  // Порядок важен: state.json переносим последним. Если перенести его первым и
+  // упасть на content/, получился бы «пустой» пользователь с целым состоянием —
+  // и миграция больше не повторилась бы (её признак — наличие state.json).
+  for (const name of ['content', 'media', 'state.json']) {
     const from = path.join(DATA_DIR, name);
     if (!existsSync(from)) continue;
     const to = path.join(target, name);
     try {
       await rename(from, to);
     } catch {
-      await cp(from, to, { recursive: true });
+      try {
+        await cp(from, to, { recursive: true });
+      } catch (err) {
+        log(`перенос данных прежней версии: не удалось перенести ${name} (${err.code ?? err.message})`);
+        return false;
+      }
     }
+  }
+  if (!existsSync(targetState)) {
+    log('перенос данных прежней версии: state.json остался на месте — повторю при следующем запуске');
+    return false;
   }
   log(`данные прежней версии перенесены пользователю «${adminUser.login}»`);
   return true;
@@ -559,7 +573,11 @@ setInterval(() => {
 async function serveAdminFile(res, name) {
   try {
     const data = await readFile(path.join(PUBLIC_DIR, name));
-    res.writeHead(200, { 'content-type': MIME[path.extname(name).toLowerCase()] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
+    res.writeHead(200, {
+      'content-type': MIME[path.extname(name).toLowerCase()] ?? 'application/octet-stream',
+      'cache-control': 'no-cache',
+      'x-content-type-options': 'nosniff',
+    });
     res.end(data);
   } catch {
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('404');
@@ -568,6 +586,17 @@ async function serveAdminFile(res, name) {
 
 const server = createServer(onRequest);
 const httpsServer = HTTPS_ENABLED ? createHttpsServer({ key: readFileSync(TLS_KEY), cert: readFileSync(TLS_CERT) }, onRequest) : null;
+
+// Порт занят, нет прав, битый сертификат — раньше это был необработанный
+// 'error' и падение со стеком. Теперь пишем причину и выходим, чтобы systemd
+// перезапустил службу (и сработал лимит перезапусков, если причина постоянная).
+const listenFailed = (what) => (err) => {
+  log(`не удалось слушать ${what}: ${err.code ?? ''} ${err.message}`.trim());
+  process.exitCode = 1;
+  setTimeout(() => process.exit(1), 50).unref?.();
+};
+server.on('error', listenFailed(`http://${HOST}:${PORT}`));
+httpsServer?.on('error', listenFailed(`https://${HOST}:${HTTPS_PORT}`));
 
 /**
  * Общий обработчик для http и https. На http дополнительно отдаём проверку
@@ -814,10 +843,11 @@ pre{white-space:pre-wrap;font-size:13px;color:#9a9a9a}</style></head><body>
       // Файлы интерфейса отдаём напрямую: паролей в них нет, а поднимать
       // ради статики ядро администратора — лишняя память на каждый запрос.
       if (await serveStaticFromPublic(req, res, url)) return;
-      const fallback = users.all.find((u) => u.role === 'admin') ?? users.all[0];
-      if (!fallback) return json(res, 500, { ok: false, error: 'нет ни одного пользователя' });
-      const core = await coreFor(fallback);
-      return core.handleRequest(req, res);
+      // Дальше идут только пути ядра, а они уже обработаны выше (/api, /fever,
+      // /admin). Поднимать ядро ради 404 — лишняя память на каждый запрос.
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+      res.end('404');
+      return;
     }
     const core = await coreFor(user);
     // Ядро раньше проверяло пароль по своим настройкам: при включённой старой
