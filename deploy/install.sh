@@ -70,7 +70,6 @@ if [[ -f "$ENV_FILE" ]]; then
 else
   # Пароль по умолчанию «admin» — готовые ворота в админку. Если не задан,
   # генерируем случайный и не печатаем его в консоль (только в ENV_FILE).
-  ADMIN_PASS="${ADMIN_PASS:-}"
   if [[ -z "$ADMIN_PASS" ]]; then
     ADMIN_PASS="$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | cut -c1-20)"
     ADMIN_GENERATED=yes
@@ -99,11 +98,14 @@ EOF
   umask 022
 fi
 
+# Значение для подстановки в sed: "|", "&" и "\" в путях ломают команду,
+# а "&" ещё и подставляет совпавший фрагмент шаблона.
+sed_repl() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
 say "ставлю systemd-юнит"
-sed -e "s|__APP_DIR__|$APP_DIR|g" \
-    -e "s|__DATA_DIR__|$DATA_DIR|g" \
-    -e "s|__APP_USER__|$APP_USER|g" \
-    -e "s|__NODE__|$NODE_BIN|g" \
+sed -e "s|__APP_DIR__|$(sed_repl "$APP_DIR")|g" \
+    -e "s|__DATA_DIR__|$(sed_repl "$DATA_DIR")|g" \
+    -e "s|__APP_USER__|$(sed_repl "$APP_USER")|g" \
+    -e "s|__NODE__|$(sed_repl "$NODE_BIN")|g" \
     "$SRC_DIR/deploy/rss-reader.service" > "$UNIT_FILE"
 chmod 644 "$UNIT_FILE"
 

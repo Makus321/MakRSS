@@ -16,8 +16,10 @@ test('install-vps.sh: SKIP_NODE действительно пропускает 
   assert.doesNotMatch(script, /"\$SKIP_NODE" != yes/);
   // Путь к node берётся из PATH, а не жёстко из /usr/local/bin.
   assert.match(script, /NODE_BIN="\$\(command -v node\)"/);
-  // sed подставляет путь из переменной, а не жёсткий /usr/local/bin/node.
-  assert.match(script, /s\|__NODE__\|\$NODE_BIN\|/);
+  // sed подставляет путь из переменной (с экранированием), а не жёсткий путь.
+  assert.match(script, /s\|__NODE__\|\$\(sed_repl "\$NODE_BIN"\)\|/);
+  const nodeLine = script.split('\n').find((row) => row.includes('__NODE__')) ?? '';
+  assert.ok(nodeLine.includes('sed_repl "$NODE_BIN"'), 'в юнит подставляется не путь из переменной');
 });
 
 test('install-vps.sh: не оставляет пароль admin и проверяет синтаксис перед стартом', () => {

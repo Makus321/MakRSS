@@ -182,12 +182,15 @@ EOF
   umask 022
 }
 
+# Значение для подстановки в sed: "|", "&" и "\" в путях ломают команду,
+# а "&" ещё и подставляет совпавший фрагмент шаблона.
+sed_repl() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
 write_unit() {
   say "ставлю службу systemd"
-  sed -e "s|__APP_DIR__|$APP_DIR|g" \
-      -e "s|__DATA_DIR__|$DATA_DIR|g" \
-      -e "s|__APP_USER__|$APP_USER|g" \
-      -e "s|__NODE__|$NODE_BIN|g" \
+  sed -e "s|__APP_DIR__|$(sed_repl "$APP_DIR")|g" \
+      -e "s|__DATA_DIR__|$(sed_repl "$DATA_DIR")|g" \
+      -e "s|__APP_USER__|$(sed_repl "$APP_USER")|g" \
+      -e "s|__NODE__|$(sed_repl "$NODE_BIN")|g" \
       "$SRC_DIR/deploy/rss-reader.service" > "$UNIT_FILE"
   chmod 644 "$UNIT_FILE"
   systemctl daemon-reload
