@@ -84,7 +84,7 @@ if (-not $hasRepo) {
 }
 
 # --- 2. копия проекта без личных данных ----------------------------------------
-$excludeDirs = @('data', 'preview', 'node_modules', '.git')
+$excludeDirs = @('data', 'preview', 'node_modules', '.git', 'docs\archive')
 $excludeFiles = @('rus-host.txt', '*.opml.xml', 'bazqux-*.xml', '*.log', '*.tmp', 'publish-leaks.txt')
 
 Write-Step 'Копирую проект (без data, доступов и личных подписок)'
