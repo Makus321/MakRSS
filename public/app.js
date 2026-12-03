@@ -14,6 +14,16 @@ function cssId(value) {
  * к ошибке «Cannot access before initialization» и скрипт не запускался.
  */
 const manualRead = new Map();
+// Ручные отметки не должны расти бесконечно: держим последние 1000 решений.
+const MANUAL_READ_LIMIT = 1000;
+function rememberManualRead(id, read) {
+  if (!id) return;
+  manualRead.delete(id);
+  manualRead.set(id, Boolean(read));
+  while (manualRead.size > MANUAL_READ_LIMIT) {
+    manualRead.delete(manualRead.keys().next().value);
+  }
+}
 /** Прочитанные нами статьи остаются в списке до смены ленты: иначе они исчезают сразу после отметки. */
 const keepReadVisible = new Set();
 /** Копии прочитанных статей: если сервер пришлёт данные без них, всё равно покажем. */
@@ -23,7 +33,14 @@ const keepReadItems = new Map();
 const heldItems = new Map();
 /** Фавиконы, которые сервер не отдал: повторно не запрашиваем. */
 const faviconFailed = new Set();
-window.__faviconFailed = (feedId) => { faviconFailed.add(feedId); };        // id → прочитано/непрочитано (приоритет над автоматикой)
+const FAVICON_FAILED_LIMIT = 500;
+/** Запоминает, что значка ленты нет, не давая множеству расти бесконечно. */
+function rememberFaviconFailed(feedId) {
+  if (!feedId || faviconFailed.has(feedId)) return;
+  if (faviconFailed.size >= FAVICON_FAILED_LIMIT) faviconFailed.delete(faviconFailed.values().next().value);
+  faviconFailed.add(feedId);
+}
+window.__faviconFailed = (feedId) => { rememberFaviconFailed(feedId); };        // id → прочитано/непрочитано (приоритет над автоматикой)
 const pendingUnstar = new Set();     // снятые в «Избранном», но показываемые до смены раздела
 
 /**
@@ -1019,7 +1036,7 @@ function renderSidebar() {
         data-feed-row="${esc(feed.id)}" draggable="${feed.virtual ? 'false' : 'true'}" title="${esc(feed.lastError || feed.url)}">
       <span class="fav" aria-hidden="true">
         <span class="fav-letter">${feed.virtual ? '◷' : esc(letter)}</span>
-        ${feed.virtual || faviconFailed.has(feed.id) ? '' : `<img src="/api/favicon?f=${esc(feed.id)}" alt="" loading="lazy">`}
+        ${feed.virtual || faviconFailed.has(feed.id) ? '' : `<img src="/api/favicon?f=${esc(encodeURIComponent(feed.id))}" alt="" loading="lazy">`}
       </span>
       <span class="row-name${feed.unread ? ' unread' : ''}">${esc(feed.title)}</span>
       ${feed.virtual ? '<span class="row-tag">витрина</span>' : ''}
@@ -1454,7 +1471,6 @@ function bodyHtml(item) {
     return nested[1];
   }
     };
-    const videoList = bodyVideos.map(unwrap);
     // Видео из текста не вынимаем: санитайзер сам превращает его в плеер.
     const videoSources = bodyVideos.length ? [] : (item.video ? [unwrap(item.video)] : []);
     const video = videoSources
@@ -1876,7 +1892,11 @@ async function requestCommentCounts() {
     }
     // Значки обновляем точечно: пересборка карточки могла бы сбить чтение.
     if (changed) { for (const id of Object.keys(payload.counts ?? {})) refreshCommentChip(id); }
-  } catch { /* счётчики не критичны */ }
+  } catch {
+    // Не получилось — снимаем отметку, чтобы попробовать при следующей отрисовке,
+    // а не ждать пять минут.
+    for (const id of ids) countsRequested.delete(id);
+  }
 }
 
 /** Переключение вида: список открывается с начала, состояние чтения сбрасывается. */
@@ -3836,6 +3856,9 @@ document.addEventListener('keydown', (event) => {
         // Статус запоминаем ДО markRead: он мутирует item.read, и тост врал.
         if (item) {
           const nextRead = !item.read;
+          // Запоминаем решение человека: иначе автоправило прокрутки сразу
+          // переставит отметку обратно (как и при клике по кнопке).
+          rememberManualRead(item.id, nextRead);
           markRead([item.id], nextRead).then(() => toast(nextRead ? 'Прочитано' : 'Непрочитано'));
         }
       break;
@@ -3900,7 +3923,7 @@ $('#list').addEventListener('click', async (event) => {
   // Явная отметка «непрочитано» должна держаться, а не отменяться через миг
   // автоматическим правилом прокрутки.
   // Запоминаем решение человека: дальше автоматика эту статью не трогает.
-  if (readBtn) manualRead.set(readBtn.dataset.read, readBtn.dataset.value === '1');
+  if (readBtn) rememberManualRead(readBtn.dataset.read, readBtn.dataset.value === '1');
   if (readBtn) {
     event.stopPropagation();
     // Отметку ставим точечно: полная перерисовка списка вызывала прыжок ленты.
@@ -5252,9 +5275,11 @@ async function ensureViewItems(expected = 0, force = false) {
   };
   try {
     let added = merge((await api(`/api/items?${params.toString()}`))?.items);
-    // Если раздел всё ещё пуст, пробуем ещё раз: сервер мог быть занят синхронизацией.
-    if (!itemsOfView().length) {
-      await new Promise((r) => setTimeout(r, 1500));
+    // Если раздел всё ещё пуст, пробуем ещё: сервер мог быть занят синхронизацией.
+    // Ждём короткими шагами, а не одной паузой в полторы секунды — иначе даже
+    // мгновенно готовый ответ ждал бы её целиком.
+    for (let attempt = 0; attempt < 3 && !itemsOfView().length; attempt += 1) {
+      await new Promise((r) => setTimeout(r, 600));
       added += merge((await api(`/api/items?${params.toString()}`))?.items);
     }
     return added;
@@ -5581,7 +5606,7 @@ function startEvents() {
     }
     if (img.closest('#tree')) {
       const row = img.closest('[data-feed-row]');
-      if (row?.dataset.feedRow) faviconFailed.add(row.dataset.feedRow);
+      if (row?.dataset.feedRow) rememberFaviconFailed(row.dataset.feedRow);
       img.remove();
     }
   }, true);
