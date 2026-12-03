@@ -1066,8 +1066,12 @@ function renderSidebar() {
     </li>`;
   }
   html += visibleFeeds(feeds.filter((f) => !f.folderId)).map(feedRow).join('');
-  // Хвост дерева: сюда можно бросить подписку, чтобы поставить её в конец списка.
-  html += `<li><div class="row tree-tail" data-tail="root">перетащите сюда — встанет в конец списка</div></li>`;
+  if (feeds.length || folders.length) {
+    // Хвост дерева: сюда можно бросить подписку, чтобы поставить её в конец списка.
+    html += `<li><div class="row tree-tail" data-tail="root">перетащите сюда — встанет в конец списка</div></li>`;
+  }
+  // Подсказка выводится только когда показывать действительно нечего: раньше хвост
+  // дерева добавлялся всегда, и это сообщение было недостижимо.
   $('#tree').innerHTML = html || `<li><div class="row row-sub" style="padding:8px">${state.prefs.treeFilter === 'unread' && feeds.length
     ? 'Все подписки прочитаны — новые появятся здесь.'
     : 'Подписок нет — добавьте адрес выше.'}</div></li>`;
@@ -2484,10 +2488,12 @@ function patchComments(id, { background = false } = {}) {
     try {
       setupImageSlots(after);
       markBrokenImages(after);
-      fallbackThumbs(after);
-  holdImageSpace(after);
+      holdImageSpace(after);
       layoutArticleImages(after);
       setupEmbeds(after);
+      // Битые превью: после точечной перерисовки карточки они оставались пустыми,
+      // потому что замена на иконку ленты была только при полной отрисовке списка.
+      fallbackThumbs(after);
     } catch { /* вёрстка уже могла измениться */ }
   }
   return true;
@@ -2520,6 +2526,7 @@ function patchCard(id, { background = false } = {}) {
       holdImageSpace(after);
       layoutArticleImages(after);
       setupEmbeds(after);
+      fallbackThumbs(after);
     } catch { /* вёрстка уже могла измениться */ }
   }
   return true;
@@ -3599,7 +3606,9 @@ async function toggleStar(id, event) {
       if (state.data?.counts) {
         state.data.counts.starred = Math.max(0, Number(state.data.counts.starred ?? 0) + (next ? -1 : 1));
       }
-      state.snapshot?.ids?.delete(id);
+      // Снимок чистим только если звезду СТАВИЛИ: при неудачном снятии статья
+      // остаётся в «Избранном», и убирать её из снимка нельзя.
+      if (next) state.snapshot?.ids?.delete(id);
       updateStarVisual(id, !next);
       renderToolbar();
       if (payload.missing) {
@@ -3746,7 +3755,10 @@ async function saveTree() {
 /** Переименование ленты (используется и кнопкой, и долгим тапом). */
 async function renameFeedPrompt(feedId) {
   const feed = feedById(feedId);
-  const name = await askPrompt('Название ленты', 'Как подписать ленту в дереве подписок', feed?.title ?? '');
+  // Ленту могли удалить, пока открыт диалог: без этой проверки обработчик падал
+  // на `feed.id` и в консоли оставалась ошибка.
+  if (!feed) return;
+  const name = await askPrompt('Название ленты', 'Как подписать ленту в дереве подписок', feed.title ?? '');
   if (!name?.trim()) return;
   try { applyPayload(await api('/api/feeds/rename', { id: feed.id, title: name.trim() })); }
   catch (err) { toast(err.message, true); }
@@ -3755,11 +3767,16 @@ async function renameFeedPrompt(feedId) {
 /** Отписка от ленты. */
 async function removeFeedPrompt(feedId) {
   const feed = feedById(feedId);
-  if (!(await askConfirm('Отписаться', `Отписаться от «${feed?.title ?? ''}»?`))) return;
+  if (!feed) return;
+  if (!(await askConfirm('Отписаться', `Отписаться от «${feed.title ?? ''}»?`))) return;
   try {
     applyPayload(await api('/api/feeds/remove', { id: feed.id }));
     if (state.view.type === 'feed' && state.view.id === feed.id) state.view = { type: 'unread', id: null };
     state.bodies.clear();
+    // Состав списка изменился: без сброса снимка в дереве и списке оставались
+    // статьи удалённой ленты.
+    resetSnapshot();
+    resetHistory();
     render();
   } catch (err) { toast(err.message, true); }
 }
@@ -4170,9 +4187,17 @@ $('#tree').addEventListener('drop', (event) => {
     if (index < 0) index = rest.length;
     rest.splice(after ? index + 1 : index, 0, folder);
     state.data.folders = rest;
+    // Дерево перерисовываем сразу: без этого порядок менялся только после
+    // следующего обновления данных, и перетаскивание выглядело «не сработавшим».
+    renderSidebar();
     saveTree().catch((err) => toast(err.message, true));
   }
 });
+
+// Завершение перетаскивания вне дерева (бросили на пустое место, нажали Esc)
+// раньше не останавливало автопрокрутку: таймер продолжал крутиться.
+document.addEventListener('dragend', stopDragScroll);
+document.addEventListener('drop', stopDragScroll, true);
 
 const dropHint = $('#drop-hint');
 dropHint.addEventListener('dragover', (event) => { event.preventDefault(); dropHint.classList.add('over'); });
@@ -4585,6 +4610,12 @@ $('#opml-file').addEventListener('change', async (event) => {
   status.textContent = `Импорт ${file.name}…`;
   try {
     const res = await fetch('/api/opml', { method: 'POST', headers: { 'content-type': 'text/x-opml' }, body: await file.text() });
+    // Ответ проверяем: при 401/500 в теле тоже JSON, и импорт «успешно» показывал 0.
+    if (!res.ok) {
+      let reason = `сервер ответил ${res.status}`;
+      try { reason = (await res.json())?.error ?? reason; } catch { /* не JSON */ }
+      throw new Error(reason);
+    }
     const payload = await res.json();
     rememberData(payload.data ?? state.data);
     status.textContent = `Импортировано: ${payload.added?.length ?? 0}${payload.failed?.length ? `, ошибок: ${payload.failed.length}` : ''}`;
@@ -4938,8 +4969,14 @@ $('#set-refresh').addEventListener('change', async (e) => {
 });
 $('#set-fetch-full').addEventListener('change', async (e) => {
   const on = e.target.value !== 'no';
-  await api('/api/settings', { fetchFull: on });
-  toast(on ? 'Докачка включена' : 'Докачка выключена');
+  try {
+    applySettings(await api('/api/settings', { fetchFull: on }));
+    toast(on ? 'Докачка включена' : 'Докачка выключена');
+  } catch (err) {
+    // Не переключилось — возвращаем прежнее значение в списке.
+    e.target.value = state.settings.fetchFull === false ? 'no' : 'yes';
+    toast(err.message, true);
+  }
 });
 $('#save-credentials').addEventListener('click', async () => {
   const current = $('#set-pass-current').value;
@@ -4978,13 +5015,17 @@ $('#logout-btn').addEventListener('click', async () => {
 $('#queue-start').addEventListener('click', async () => {
   try {
     const payload = await api('/api/queue', { action: 'start' });
-    toast(`В очереди: ${payload.fetching.pending}`);
+    // Состояние очереди приходит в ответе: без него подпись «в очереди: N»
+    // показывала старое число до следующего опроса.
+    if (payload?.fetching) state.data.fetching = payload.fetching;
+    toast(`В очереди: ${payload.fetching?.pending ?? 0}`);
     renderQueueInfo();
   } catch (err) { toast(err.message, true); }
 });
 $('#queue-clear').addEventListener('click', async () => {
   try {
-    await api('/api/queue', { action: 'clear' });
+    const payload = await api('/api/queue', { action: 'clear' });
+    if (payload?.fetching) state.data.fetching = payload.fetching;
     toast('Очередь очищена');
     renderQueueInfo();
   } catch (err) { toast(err.message, true); }
@@ -5658,6 +5699,8 @@ function setupMobile() {
     state.limit = 10;
     state.view = { ...state.view };
     resetSnapshot();
+    // Стрелки «назад/вперёд» ходили по статьям прежнего состава.
+    resetHistory();
     closeHeadMenu();
     render();
   });
