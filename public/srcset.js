@@ -35,6 +35,10 @@ export function splitSrcset(value) {
 
     const trimmed = descriptor.trim();
     const item = trimmed ? `${url} ${trimmed}` : url;
+    // Отбрасываем мусорные кандидаты: сервер мог сохранить остаток сущности
+    // (\u0026#10; — перевод строки в разметке Хабра) или управляющий символ.
+    // Браузер шёл по такому адресу и показывал битую картинку рядом с настоящей.
+    if (!url || /&#|&amp;|[\u0000-\u001f]/.test(url)) continue;
     if (item.trim()) parts.push(item.trim());
   }
   return parts;
