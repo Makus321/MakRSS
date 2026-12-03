@@ -39,6 +39,7 @@ import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { parseFeed, looksLikeFeed, discoverFeedLinks, htmlToText, itemId, stripFeedNoise } from './lib/feed.mjs';
+import { appendSeenIds, collectNewIds, allCommentIds } from './lib/comments-seen.mjs';
 import { parseXml, localName, elementChildren } from './lib/xml.mjs';
 import { fullTextVerdict } from './lib/fulltext-check.mjs';
 import { imageSize } from './lib/imagesize.mjs';
@@ -689,6 +690,8 @@ async function mergeItems(feedId, fresh) {
         // Отметки «дочитал комментарии» и служебные времена: в ленте их нет,
         // поэтому переносим из прежней записи, иначе обновление ленты их стирало.
         if (Number.isFinite(prev.commentsSeenMaxId)) meta.commentsSeenMaxId = prev.commentsSeenMaxId;
+        // Набор прочитанных комментариев: в ленте его нет, переносим из прежней записи.
+        if (Array.isArray(prev.commentsSeenIds) && prev.commentsSeenIds.length) meta.commentsSeenIds = prev.commentsSeenIds;
         if (Number.isFinite(prev.commentsSeenCount)) meta.commentsSeenCount = prev.commentsSeenCount;
         if (prev.commentsSeenAt) meta.commentsSeenAt = prev.commentsSeenAt;
         if (prev.commentsCountAt) meta.commentsCountAt = prev.commentsCountAt;
@@ -3391,25 +3394,18 @@ async function api(req, res, url) {
     // До какого id комментариев вы дочитали. Всё, что больше, — новое.
     // Пока отметки нет (статью ещё ни разу не открывали), новыми не считаем
     // ничего: иначе при первом запуске подсветились бы все комментарии сразу.
-    const storedSeen = Number(found.item.commentsSeenMaxId);
-    const hasSeen = Number.isFinite(storedSeen) && storedSeen > 0;
-    const seenMax = hasSeen ? storedSeen : 0;
-    const collectNewCommentIds = (threads, from) => {
-      const out = [];
-      const walk = (nodes) => {
-        for (const node of nodes ?? []) {
-          const num = Number(node.id);
-          if (Number.isFinite(num) && num > from) out.push(String(node.id));
-          walk(node.children);
-        }
-      };
-      walk(threads);
-      return out;
-    };
+    // Прочитанные комментарии — набор id в самой статье: отметка «до id N»
+    // разом гасила подсветку во всех ветках, до которых человек не доходил.
+    // Старую отметку (commentsSeenMaxId) читаем, пока набор пуст.
+    const seenIds = Array.isArray(found.item.commentsSeenIds) ? found.item.commentsSeenIds : [];
+    const legacyMax = Number(found.item.commentsSeenMaxId) || 0;
+    const seenMax = seenIds.length ? Math.max(...seenIds.map(Number)) : legacyMax;
+    const hasSeen = seenIds.length > 0 || legacyMax > 0;
     const withNew = (payload) => ({
       ...payload,
       seenMax,
-      newIds: hasSeen ? collectNewCommentIds(payload.threads, seenMax) : [],
+      seenCount: seenIds.length,
+      newIds: hasSeen ? collectNewIds(payload.threads, seenIds, legacyMax) : [],
     });
     const body = (await store.body(found.feed.id, found.item.id)) ?? {};
     const page = Math.max(1, Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1);
@@ -3469,14 +3465,21 @@ async function api(req, res, url) {
     const body = await readJson(req);
     const found = findItem(body.id ?? '');
     if (!found) return json(res, 404, { ok: false, error: 'статья не найдена' });
-    const maxId = Number(body.maxId);
-    if (!Number.isFinite(maxId) || maxId <= 0) {
-      return json(res, 400, { ok: false, error: 'не передан id комментария' });
+    // Приходит список конкретных id (клиент отмечает то, что реально показал).
+    // Старый формат {maxId} тоже понимаем: «отметить всё показанное».
+    const incoming = Array.isArray(body.ids) ? body.ids.slice(0, 5000) : [];
+    if (!incoming.length) {
+      const maxId = Number(body.maxId);
+      if (!Number.isFinite(maxId) || maxId <= 0) {
+        return json(res, 400, { ok: false, error: 'не передан id комментария' });
+      }
+      const cached = await store.body(found.feed.id, found.item.id);
+      const known = allCommentIds(cached?.comments?.threads ?? []).filter((num) => num <= maxId);
+      incoming.push(...(known.length ? known : [maxId]));
     }
-    const previous = Number(found.item.commentsSeenMaxId) || 0;
-    // Назад отметку не двигаем: иначе старые комментарии снова станут «новыми».
-    if (maxId > previous) {
-      found.item.commentsSeenMaxId = maxId;
+    const before = Array.isArray(found.item.commentsSeenIds) ? found.item.commentsSeenIds.length : 0;
+    const marked = appendSeenIds(found.item, incoming);
+    if (marked.total !== before) {
       found.item.commentsSeenAt = new Date().toISOString();
     }
     // Число комментариев на момент отметки обновляем и без сдвига: счётчик сайта
@@ -3484,13 +3487,20 @@ async function api(req, res, url) {
     // висело бы вечно, хотя новых комментариев уже не осталось.
     const countNow = Number(body.count) || Number(found.item.commentsCount) || 0;
     if (countNow > 0) {
-      found.item.commentsSeenCount = countNow;
+      // Просмотрено = сколько всего известно минус те, что ещё новые: иначе
+      // «+N» в карточке обнулялся после отметки одного комментария.
+      const cachedNow = await store.body(found.feed.id, found.item.id).catch(() => null);
+      const fresh = cachedNow?.comments?.threads
+        ? collectNewIds(cachedNow.comments.threads, found.item.commentsSeenIds ?? [], found.item.commentsSeenMaxId ?? 0).length
+        : 0;
+      found.item.commentsSeenCount = Math.max(0, countNow - fresh);
       if (!found.item.commentsSeenAt) found.item.commentsSeenAt = new Date().toISOString();
     }
     store.saveStateSoon();
     return json(res, 200, {
       ok: true,
       seenMax: Number(found.item.commentsSeenMaxId) || 0,
+      seenCount: Array.isArray(found.item.commentsSeenIds) ? found.item.commentsSeenIds.length : 0,
       revision: db.revision,
       serverVersion: SERVER_TAG,
     // Сборка сервера: клиент показывает её в подвале, не запрашивая /api/version.

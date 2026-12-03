@@ -1739,23 +1739,32 @@ function clearCommentHolds(articleId) {
  * silent — без перерисовки списка (используется при прокрутке): подсветка снимается
  * не сразу, а через время из настроек, чтобы успеть увидеть, что было новым.
  */
-async function markCommentsSeen(id, maxId, options = {}) {
+async function markCommentsSeen(id, ids, options = {}) {
   const loaded = state.comments.get(id);
-  const max = maxId || maxCommentId(loaded?.threads);
-  if (!max) return;
+  // Отмечаем ровно те комментарии, которые человек увидел. Раньше приходил один
+  // максимальный id, и всё, что меньше, считалось прочитанным — подсветка
+  // гасла сразу во всех ветках, включая не просмотренные.
+  const list = (Array.isArray(ids) ? ids : [ids])
+    .map(Number)
+    .filter((num) => Number.isFinite(num) && num > 0);
+  if (!list.length) return;
+  const max = Math.max(...list);
+  const marked = new Set(list.map(String));
+  const wasNew = new Set((loaded?.newIds ?? []).map(String));
   const before = (loaded?.newIds ?? []).length;
-  // Оставляем «новыми» только те, что ещё не дочитаны: отметка двигается вперёд
-  // постепенно, вместе с прокруткой.
   if (loaded) {
-    loaded.newIds = (loaded.newIds ?? []).filter((x) => Number(x) > max);
+    loaded.newIds = (loaded.newIds ?? []).filter((x) => !marked.has(String(x)));
     loaded.seenMax = Math.max(Number(loaded.seenMax) || 0, max);
   }
   const item = state.data.items.find((i) => i.id === id);
   if (item) {
     item.commentsSeenMaxId = Math.max(Number(item.commentsSeenMaxId) || 0, max);
-    // Чтобы «+N» в карточке сразу уменьшилось: число на момент отметки берём из
-    // загруженного списка, а не ждём перезагрузки страницы.
-    if (Number(loaded?.count)) item.commentsSeenCount = Number(loaded.count);
+    // «+N» в карточке считается от просмотренного: вычитаем те новые, что
+    // остались, — иначе одна отметка обнуляла счётчик у всей статьи.
+    if (Number(loaded?.count)) {
+      const remaining = (loaded?.newIds ?? []).length;
+      item.commentsSeenCount = Math.max(0, Number(loaded.count) - remaining);
+    }
   }
   const left = loaded?.newIds?.length ?? 0;
     // Счётчик в карточке обновляем сразу: иначе «+N» висит до перезагрузки.
@@ -1765,7 +1774,7 @@ async function markCommentsSeen(id, maxId, options = {}) {
     if (block) {
       for (const node of block.querySelectorAll('.comment.is-new')) {
         const num = Number(node.dataset.commentId);
-        if (!Number.isFinite(num) || num > max) continue;
+        if (!Number.isFinite(num) || !marked.has(String(num))) continue;
         // Подсветку не снимаем сразу: держим время из настроек, чтобы было
         // видно, какие комментарии новые. Отметка при этом уже сохранена.
         holdCommentHighlight(id, num);
@@ -1783,7 +1792,11 @@ async function markCommentsSeen(id, maxId, options = {}) {
     if (before) toast('Отмечено прочитанным');
   }
   try {
-    const payload = await api('/api/comments/seen', { id, maxId: max, count: Number(loaded?.count) || undefined });
+    const payload = await api('/api/comments/seen', {
+      id,
+      ids: [...marked].map(Number),
+      count: Number(loaded?.count) || undefined,
+    });
     if (Number.isFinite(payload?.revision)) state.revision = payload.revision;
   } catch { /* отметка не критична, повторим при следующем открытии */ }
 }
@@ -1799,13 +1812,12 @@ function trackCommentsProgress() {
     const id = block.dataset.commentsBlock;
     const loaded = state.comments.get(id);
     if (!loaded?.ok || loaded.loading) continue;
-    const seen = Number(loaded.seenMax) || 0;
     // Считаем прочитанным только то, что реально побывало на экране. Раньше
     // брали всё, что выше нижнего края, — и при переходе к новым комментариям
     // они мгновенно «прочитывались», не успев показаться.
     // Блок ещё не разложен или скрыт — ничего не отмечаем.
     if (!block.getBoundingClientRect().height) continue;
-    let visibleMax = 0;
+    const visibleIds = [];
     for (const node of block.querySelectorAll('.comment[data-comment-id]')) {
       const rect = node.getBoundingClientRect();
       // Нулевой прямоугольник означает «элемент не отрисован»: у скрытых и ещё
@@ -1816,12 +1828,15 @@ function trackCommentsProgress() {
       if (rect.height < 8 || rect.width < 8) continue;
       if (rect.bottom <= 0 || rect.top >= window.innerHeight) continue;
       const num = Number(node.dataset.commentId);
-      if (Number.isFinite(num) && num > visibleMax) visibleMax = num;
+      if (Number.isFinite(num)) visibleIds.push(num);
     }
 
-    if (!visibleMax || visibleMax <= seen) continue;
+    // Отмечаем только то, что сейчас на экране и ещё считается новым.
+    const stillNew = new Set((loaded.newIds ?? []).map(String));
+    const fresh = visibleIds.filter((num) => stillNew.has(String(num)));
+    if (!fresh.length) continue;
     commentsSeenStamp = Date.now();
-    markCommentsSeen(id, visibleMax, { silent: true });
+    markCommentsSeen(id, fresh, { silent: true });
   }
 }
 
@@ -3920,7 +3935,19 @@ $('#list').addEventListener('click', async (event) => {
   const seenBtn = event.target.closest('[data-comments-seen]');
   if (seenBtn) {
     event.stopPropagation();
-    await markCommentsSeen(seenBtn.dataset.commentsSeen, Number(seenBtn.dataset.maxId) || 0);
+    const id = seenBtn.dataset.commentsSeen;
+    const loaded = state.comments.get(id);
+    // Явная кнопка отмечает всё, что уже загружено, а не «всё до максимального id».
+    const known = [];
+    const walk = (nodes) => {
+      for (const node of nodes ?? []) {
+        const num = Number(node.id);
+        if (Number.isFinite(num)) known.push(num);
+        walk(node.children);
+      }
+    };
+    walk(loaded?.threads ?? []);
+    if (known.length) await markCommentsSeen(id, known);
     return;
   }
   const imgLoad = event.target.closest('[data-img-load]');
