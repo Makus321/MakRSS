@@ -22,8 +22,15 @@ const check = args.includes('--check');
 const getNum = (flag) => {
   const at = args.indexOf(flag);
   if (at < 0) return null;
-  const value = Number.parseInt(args[at + 1] ?? '', 10);
-  return Number.isFinite(value) && value > 0 ? value : null;
+  const raw = args[at + 1] ?? '';
+  const value = Number.parseInt(raw, 10);
+  // Флаг передали, а число не разобралось: молча поднимать версию на единицу
+  // нельзя — человек ждал конкретный номер.
+  if (!Number.isFinite(value) || value <= 0) {
+    console.error(`${flag}: нужно положительное целое число, получено «${raw}»`);
+    process.exit(1);
+  }
+  return value;
 };
 
 const index = await readFile(INDEX, 'utf8');

@@ -1033,10 +1033,8 @@ body.logged-out #login-modal .modal-box { margin: 8vh auto 0; }
 .add-candidates .cand-url { color: var(--muted); font-size: var(--fs-11); margin-top: 2px; word-break: break-all; }
 
 /* Подряд идущие картинки: ряд переносится по ширине, картинки одной высоты.
-   На телефоне обычно одна, на широком экране — две-три. */
-.a-body .img-row, .comment-body .img-row { align-items: center; }
-/* Высота ряда — по самой высокой картинке: остальные под неё подрезаются,
-   поэтому ряд получается ровным, а не «лесенкой». */
+   На телефоне обычно одна, на широком экране — две-три. Само построение ряда
+   (flex, выравнивание, отступы) задано ниже — здесь только картинки. */
 /* Картинки в ряду показываем целиком: раньше width: 100% вместе с object-fit:
    cover обрезало кадры по высоте и растягивало их шире текста. */
 .a-body .img-row img, .comment-body .img-row img {
@@ -1123,8 +1121,6 @@ body.logged-out #login-modal .modal-box { margin: 8vh auto 0; }
 /* Одна картинка в ряду — на всю ширину: иначе она жмётся влево, а справа
    остаётся пустое место. */
 .a-body .img-row > *:only-child, .comment-body .img-row > *:only-child { flex-basis: 100%; }
-.a-body .img-row img, .comment-body .img-row img { width: auto; max-width: 100%; }
-
 /* Ряд, в котором есть широкий кадр («во всю ширину текста» на сайте): ставим
    картинки в столбик, каждую — на всю ширину колонки и по центру. */
 .a-body .img-row.wide, .comment-body .img-row.wide { flex-direction: column; align-items: center; }

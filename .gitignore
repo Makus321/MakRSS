@@ -9,6 +9,13 @@ bazqux-reader-subscriptions.xml
 # Служебное
 preview/
 *.log
+*.tmp
+*.bak
+node_modules/
+
+# Локальные настройки с секретами
+.env
+.env.*
 
 # локальный список адресов для проверки утечек в publish.ps1
 tools/publish-leaks.txt

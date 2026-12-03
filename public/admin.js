@@ -30,6 +30,8 @@ function message(element, text, kind = '') {
 const when = (iso) => {
   if (!iso) return '—';
   const date = new Date(iso);
+  // Битая дата из данных давала «Invalid Date» и «NaN мин назад».
+  if (Number.isNaN(date.getTime())) return '—';
   const minutes = Math.round((Date.now() - date.getTime()) / 60000);
   if (minutes < 1) return 'только что';
   if (minutes < 60) return `${minutes} мин назад`;
@@ -39,6 +41,14 @@ const when = (iso) => {
 
 let currentUser = null;
 let users = [];
+
+/** Ключ Fever: в таблице показываем только края — целиком он виден ниже, в блоке для клиентов. */
+function maskKey(key) {
+  const value = String(key ?? '');
+  if (!value) return '';
+  if (value.length <= 8) return '•'.repeat(value.length);
+  return `${value.slice(0, 4)}…${value.slice(-4)}`;
+}
 
 function renderUsers() {
   const adminCount = users.filter((u) => u.role === 'admin' && !u.disabled).length;
@@ -53,7 +63,7 @@ function renderUsers() {
       <td class="stats">${stats.unread ?? 0}</td>
       <td class="muted">${when(user.createdAt)}</td>
       <td class="muted">${when(user.lastSeenAt)}</td>
-      <td class="key-cell"><code>${esc(user.apiKey ?? '')}</code></td>
+      <td class="key-cell"><code>${esc(maskKey(user.apiKey))}</code></td>
       <td><div class="actions">
         <button class="btn" data-act="password" data-id="${esc(user.id)}">пароль</button>
         <button class="btn" data-act="rename" data-id="${esc(user.id)}">логин</button>

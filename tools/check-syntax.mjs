@@ -1,5 +1,5 @@
 // Проверка синтаксиса всех .js/.mjs проекта — вместо двух файлов в npm run check.
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

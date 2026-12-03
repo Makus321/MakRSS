@@ -258,7 +258,7 @@ console.log('  карточек в списке:', await evaluate("document.quer
 console.log('  вход показан:', await evaluate("!document.querySelector('#login-modal')?.hidden"));
 console.log('  текст списка:', await evaluate("(document.querySelector('#list')?.textContent ?? '').slice(0, 90)"));
 console.log('  тост:', await evaluate("(document.querySelector('#toast')?.textContent ?? '').slice(0, 90)"));
-console.log('  статей в состоянии:', await evaluate("(window.__rssState && window.__rssState.data && window.__rssState.data.items || []).length"));
+console.log('  статей в состоянии:', await evaluate("(window.__rssDebug && window.__rssDebug.state && window.__rssDebug.state.data && window.__rssDebug.state.data.items || []).length"));
 
 const clampProbe = await evaluate(`(() => {
   const el = document.querySelector('.article .a-excerpt');
