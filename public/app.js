@@ -2677,8 +2677,7 @@ function refreshTimes() {
 function updateFooterStats() {
   const label = document.querySelector('#sidebar-version');
   if (!label) return;
-  const styleTag = document.querySelector('link[rel="stylesheet"]');
-  const styleVersion = /v=(\d+)/.exec(styleTag?.href ?? '')?.[1] ?? '?';
+  const shellVersion = document.querySelector('meta[name="shell-version"]')?.content ?? '?';
   const pendingCount = pendingReads.size;
   const traffic = state.traffic ?? { total: 0, list: 0, images: 0, bodies: 0, label: '' };
   const problem = state.listError || state.lastError || state.refreshError || '';
@@ -2692,7 +2691,8 @@ function updateFooterStats() {
   const serverBuildText = serverBuildAt && !Number.isNaN(serverBuildAt.getTime())
     ? serverBuildAt.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
     : '';
-  const versionTitle = esc('Клиент ' + APP_VERSION + ', стили ' + styleVersion + ', версия разбора ' + parseVersion
+  const versionTitle = esc('Сборка ' + APP_VERSION + ' (клиент, стили и кэш оболочки — один номер), версия разбора '
+    + parseVersion + ', оболочка ' + shellVersion
     + (serverBuildText ? ', сервер обновлён ' + serverBuildText : ''));
   // Без esc(): icon() сам экранирует title, и двойное экранирование показывало
   // в подсказке «&amp;» вместо «&».
@@ -2700,7 +2700,7 @@ function updateFooterStats() {
     + sizeLabel(traffic.total) + ' (данные ' + sizeLabel(traffic.list)
     + ', тексты ' + sizeLabel(traffic.bodies)
     + ', картинки ' + sizeLabel(traffic.images) + ')';
-  label.innerHTML = `<span title="${versionTitle}">` + APP_VERSION + '.' + styleVersion + '.' + parseVersion + '</span>'
+  label.innerHTML = `<span title="${versionTitle}">` + APP_VERSION + '.' + parseVersion + '</span>'
     + ' · ' + icon('⇣', trafficTitle) + ' ' + sizeLabel(traffic.total)
     + ' · ' + icon('⇅', 'Отметок в очереди на отправку') + ' ' + pendingCount
     + ' · ' + (problem
@@ -5819,10 +5819,9 @@ function setupPwa() {
   if (versionEl) versionEl.textContent = versionLabel;
   const sidebarVersion = $('#sidebar-version');
   if (sidebarVersion) {
-    // Показываем заодно версии стилей и кэша: по ним видно, обновилось ли приложение.
-    const styleTag = document.querySelector('link[rel="stylesheet"]');
-    const styleVersion = /v=(\d+)/.exec(styleTag?.href ?? '')?.[1] ?? '?';
-    // Диагностика: видно, сколько статей клиент считает прочитанными и сколько
+    // Стили и кэш оболочки теперь имеют тот же номер, что и клиент, — отдельных
+    // чисел больше нет. Диагностика: видно, сколько статей клиент считает
+    // прочитанными и сколько
     // отметок ещё не ушло на сервер — по этим числам понятно, где теряется состояние.
     const readCount = (state.data.items ?? []).filter((i) => i.read).length;
     const pendingCount = pendingReads.size;

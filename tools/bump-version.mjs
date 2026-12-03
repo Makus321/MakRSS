@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-// Счётчики сборки в одном месте: версия клиента (app.js), версия стилей и
-// версия кэша оболочки в sw.js.
+// Один номер сборки на всё: адрес app.js, адрес style.css, имя кэша оболочки
+// в sw.js и метка shell-version в index.html.
 //
-//   node tools/bump-version.mjs            поднять все три на 1
-//   node tools/bump-version.mjs --check    только показать текущие значения
-//   node tools/bump-version.mjs --set 350 --style 200
+//   node tools/bump-version.mjs            поднять номер на 1
+//   node tools/bump-version.mjs --check    показать текущий номер
+//   node tools/bump-version.mjs --set 560  выставить конкретный номер
 //
-// Ручная правка трёх чисел в двух файлах — источник ошибок: забыли sw.js,
-// и браузер держит старый app.js из кэша.
+// Раньше счётчиков было три (клиент, стили, кэш), и они росли вместе, но
+// начинались с разных чисел — в подвале и в отчётах это путало. Теперь номер
+// один: источник правды — public/index.html (app.js?v=NNN), всё остальное
+// выводится из него.
 
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -19,13 +21,14 @@ const SW = path.join(ROOT, 'public', 'sw.js');
 
 const args = process.argv.slice(2);
 const check = args.includes('--check');
+
 const getNum = (flag) => {
   const at = args.indexOf(flag);
   if (at < 0) return null;
   const raw = args[at + 1] ?? '';
   const value = Number.parseInt(raw, 10);
-  // Флаг передали, а число не разобралось: молча поднимать версию на единицу
-  // нельзя — человек ждал конкретный номер.
+  // Флаг передали, а число не разобралось: молча поднимать на единицу нельзя —
+  // человек ждал конкретный номер.
   if (!Number.isFinite(value) || value <= 0) {
     console.error(`${flag}: нужно положительное целое число, получено «${raw}»`);
     process.exit(1);
@@ -33,44 +36,47 @@ const getNum = (flag) => {
   return value;
 };
 
+if (args.includes('--style')) {
+  console.error('--style больше не нужен: номер сборки один на клиент, стили и кэш оболочки');
+  process.exit(1);
+}
+
 const index = await readFile(INDEX, 'utf8');
 const sw = await readFile(SW, 'utf8');
 
 const appMatch = /app\.js\?v=(\d+)/.exec(index);
-const styleMatch = /style\.css\?v=(\d+)/.exec(index);
-const cacheMatch = /const CACHE = 'rss-shell-v(\d+)'/.exec(sw);
-if (!appMatch || !styleMatch || !cacheMatch) {
-  console.error('не нашёл номера версий: проверьте public/index.html и public/sw.js');
+if (!appMatch) {
+  console.error('не нашёл номер сборки: проверьте public/index.html (app.js?v=NNN)');
   process.exit(1);
 }
-
-const current = {
-  app: Number(appMatch[1]),
-  style: Number(styleMatch[1]),
-  cache: Number(cacheMatch[1]),
-};
+const current = Number(appMatch[1]);
 
 if (check) {
-  console.log(`клиент: ${current.app}, стили: ${current.style}, кэш оболочки: ${current.cache}`);
+  console.log(`номер сборки: ${current}`);
   process.exit(0);
 }
 
-const next = {
-  app: getNum('--set') ?? current.app + 1,
-  style: getNum('--style') ?? current.style + 1,
-  cache: current.cache + 1,
-};
+const next = getNum('--set') ?? current + 1;
 
 const nextIndex = index
-  .replace(/app\.js\?v=\d+/, `app.js?v=${next.app}`)
-  .replace(/style\.css\?v=\d+/, `style.css?v=${next.style}`)
+  .replace(/app\.js\?v=\d+/, `app.js?v=${next}`)
+  .replace(/style\.css\?v=\d+/, `style.css?v=${next}`)
   // Метка версии оболочки должна совпадать с CACHE в sw.js: по ней страница
   // понимает, что уже получила свежие файлы, и не перезагружается зря.
-  .replace(/(<meta name="shell-version" content=")\d+(")/, `$1${next.cache}$2`);
-const nextSw = sw.replace(/const CACHE = 'rss-shell-v\d+'/, `const CACHE = 'rss-shell-v${next.cache}'`);
+  .replace(/(<meta name="shell-version" content=")\d+(")/, `$1${next}$2`);
+const nextSw = sw.replace(/const CACHE = 'rss-shell-v\d+'/, `const CACHE = 'rss-shell-v${next}'`);
+
+if (!/app\.js\?v=\d+/.test(nextIndex) || !/style\.css\?v=\d+/.test(nextIndex)) {
+  console.error('в index.html не нашлись адреса app.js/style.css');
+  process.exit(1);
+}
+if (!/const CACHE = 'rss-shell-v\d+'/.test(nextSw)) {
+  console.error('в sw.js не нашлось имя кэша');
+  process.exit(1);
+}
 
 await writeFile(INDEX, nextIndex, 'utf8');
 await writeFile(SW, nextSw, 'utf8');
 
-console.log(`было:  клиент ${current.app}, стили ${current.style}, кэш ${current.cache}`);
-console.log(`стало: клиент ${next.app}, стили ${next.style}, кэш ${next.cache}`);
+console.log(`было:  сборка ${current}`);
+console.log(`стало: сборка ${next} (клиент, стили, кэш оболочки)`);
