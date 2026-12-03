@@ -94,6 +94,8 @@ function askPrompt(title, text, initial = '') {
   });
 }
 
+import { splitSrcset } from './srcset.js';
+
 const PREF_KEY = 'rss.prefs';
 // Раз в час читалка в фоне просит сервер докачать полные тексты и прогревает
 // кэш статей — чтобы при плохой связи они открывались из памяти.
@@ -1402,14 +1404,17 @@ function bodyHtml(item) {
   }
   // Лента «только картинки»: разметка сайта не нужна, оставляем сами изображения.
   if (feedById(item.feedId)?.imagesOnly && html) {
-    const sources = [...new Set([...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)].map((m) => m[1]))];
+    // Адреса берём из уже очищенной разметки: там «&» записан как «&amp;».
+    // Раньше его экранировали второй раз, и запрос уходил с «&amp;amp;».
+    const sources = [...new Set([...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)]
+      .map((m) => m[1].replace(/&amp;/g, '&')))];
     if (!sources.length) return column(note || '<div class="a-note">В этой статье нет картинок.</div>');
     const pictures = sources.map((src) => `<p class="img-alone"><img src="${esc(src)}" alt="" loading="lazy"></p>`).join('');
     return column(note + pictures);
   }
   // В ленте бывает картинка, которой нет в докачанном тексте — показываем её сверху.
   if (html && body.fullHtml && item.image && !/<img\b/i.test(html)) {
-    html = `<p class="img-alone"><img src="${esc(imageSrc(item))}" alt="" loading="lazy"></p>${html}`;
+    html = `<p class="img-alone"><img src="${esc(String(imageSrc(item)).replace(/&amp;/g, '&'))}" alt="" loading="lazy"></p>${html}`;
   }
   if (html) {
     // Видео: кнопка на каждый ролик поста, а не только на первый. Сами теги
@@ -1418,7 +1423,10 @@ function bodyHtml(item) {
     // Чистка разметки уже завернула адрес в наш прокси — снимаем обёртку,
     // иначе кнопка завернёт его второй раз и сервер ответит «400».
     const unwrap = (src) => {
-      const nested = /^\/api\/video\?u=([\s\S]+)$/.exec(src);
+      // Значение пришло из разметки, где «&» записан как «&amp;»: без раскрытия
+      // адрес уходил в прокси с «&amp;» и не открывался.
+      const clean = String(src ?? '').replace(/&amp;/g, '&');
+      const nested = /^\/api\/video\?u=([\s\S]+)$/.exec(clean);
       // Битый процент (%zz) в ссылке из статьи раньше ронял отрисовку тела.
   if (!nested) return src;
   try {
@@ -5968,7 +5976,8 @@ function sanitize(html, baseUrl, { slot = true } = {}) {
     if (/<img\b/i.test(inner)) return match;
     return embedLink(found.embed, found.title);
   });
-  html = String(html).replace(/<iframe\b[^>]*\bsrc=["']([^"']+)["'][^>]*>(?:[\s\S]*?<\/iframe>)?/gi, (match, src) => {
+  html = String(html).replace(/<iframe\b[^>]*\bsrc=["']([^"']+)["'][^>]*>(?:[\s\S]*?<\/iframe>)?/gi, (match, rawSrc) => {
+    const src = String(rawSrc).replace(/&amp;/g, '&').replace(/&#0*38;/g, '&');
     const id = /(?:youtube\.com\/embed\/|youtube-nocookie\.com\/embed\/|youtu\.be\/)([\w-]{6,})/i.exec(src)?.[1];
     const absolute = /^https?:/i.test(src) ? src : '';
     if (id) return embedLink(`https://www.youtube.com/embed/${id}?autoplay=1`, 'Смотреть на YouTube');
@@ -5977,9 +5986,12 @@ function sanitize(html, baseUrl, { slot = true } = {}) {
   });
   // Встроенный <video> из ленты: тоже кнопка, а не плеер внутри страницы.
   html = String(html).replace(/<video\b[^>]*>[\s\S]*?<\/video>/gi, (block) => {
-    const src = /\bsrc=["']([^"']+)["']/i.exec(block)?.[1]
+    // Адрес берём из строки разметки, где «&» записан как «&amp;»: без
+    // раскрытия сущности адрес уходил в прокси как «…&amp;b=2».
+    const rawSrc = /\bsrc=["']([^"']+)["']/i.exec(block)?.[1]
       ?? /<source\b[^>]*\bsrc=["']([^"']+)["']/i.exec(block)?.[1]
       ?? '';
+    const src = String(rawSrc).replace(/&amp;/g, '&').replace(/&#0*38;/g, '&');
     if (!/^https?:/i.test(src)) return '';
     // Прямой видеофайл (Telegram, mp4/webm): обычный плеер без предзагрузки —
     // трафик пойдёт только после «play». Через наш прокси, потому что CDN
@@ -6091,7 +6103,8 @@ function sanitize(html, baseUrl, { slot = true } = {}) {
           el.setAttribute(attr.name, proxied);
         } else el.removeAttribute(attr.name);
       } else if (name === 'srcset') {
-        const fixed = value.split(',').map((part) => {
+        // Запятая внутри адреса (data-URL, «/img/a,b.jpg») кандидатов не разделяет.
+        const fixed = splitSrcset(value).map((part) => {
           const [url, ...rest] = part.trim().split(/\s+/);
           const abs = resolve(url);
           if (!/^https?:/i.test(abs)) return '';
