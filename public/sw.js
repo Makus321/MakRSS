@@ -8,7 +8,7 @@
 //  3) картинки и видео — тоже в кэш, чтобы прочитанное открывалось без сети;
 //  4) всё остальное (вход, админка, Fever, действия) — только через сеть.
 
-const CACHE = 'rss-shell-v506';   // 195: оболочка перезабирается — иначе старый app.js живёт в кэше
+const CACHE = 'rss-shell-v507';   // 195: оболочка перезабирается — иначе старый app.js живёт в кэше
 // Кэш данных убран: «прогрев» статей никто не запрашивал, а кэш с
 // авторизованными данными оставался на диске после выхода.
 const MEDIA_CACHE = 'rss-media-v151';
@@ -32,10 +32,30 @@ const SHELL = [
 
 // Первая установка (до неё не было активного воркера) не должна перезагружать
 // открытую страницу: перезагрузка нужна только при обновлении оболочки.
+//
+// Флаг держим ещё и в кэше: воркер могут выгрузить между install и activate,
+// и тогда память обнулялась — страница не получала сигнал «перезагрузитесь»,
+// а человек оставался на старой оболочке.
+const META_CACHE = 'rss-meta';
+const UPDATE_MARK = '/update-pending';
 let isUpdate = false;
+
+async function markUpdate(pending) {
+  const cache = await caches.open(META_CACHE);
+  if (pending) await cache.put(UPDATE_MARK, new Response('1'));
+  else await cache.delete(UPDATE_MARK).catch(() => {});
+}
+
+async function takeUpdateMark() {
+  const cache = await caches.open(META_CACHE);
+  const stored = await cache.match(UPDATE_MARK);
+  if (stored) await cache.delete(UPDATE_MARK).catch(() => {});
+  return Boolean(stored);
+}
 
 self.addEventListener('install', (event) => {
   isUpdate = Boolean(self.registration?.active);
+  if (isUpdate) event.waitUntil(markUpdate(true).catch(() => {}));
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE)
@@ -46,13 +66,15 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const keep = new Set([CACHE, MEDIA_CACHE]);
+    // Флаг из кэша: воркер мог быть выгружен после install.
+    const wasUpdate = isUpdate || await takeUpdateMark().catch(() => false);
+    const keep = new Set([CACHE, MEDIA_CACHE, META_CACHE]);
     const names = await caches.keys();
     await Promise.all(names.filter((name) => !keep.has(name)).map((name) => caches.delete(name)));
     await self.clients.claim();
     // Сообщаем открытым страницам только при обновлении: на первой установке
     // перезагружать нечего.
-    if (!isUpdate) return;
+    if (!wasUpdate) return;
     const clients = await self.clients.matchAll({ type: 'window' });
     for (const client of clients) client.postMessage({ type: 'reload', version: CACHE });
   })());
@@ -69,18 +91,28 @@ const isStatic = (path) => /\.(css|js|png|svg|ico|webmanifest|woff2?|ttf)$/.test
 
 /** Сразу отдаём из кэша, а свежее подтягиваем в фоне. */
 /** Неудачную картинку запоминаем, чтобы не запрашивать её снова и снова. */
-async function negativeCache(request, cacheName) {
+async function negativeCache(request, cacheName, event) {
   const cache = await caches.open(cacheName);
   const stored = await cache.match(request);
   if (stored) return stored;
   const response = await fetch(request);
+  // Запись и подрезку кэша привязываем к событию: иначе воркер могут выгрузить
+  // сразу после ответа, и в кэш ничего не попадёт.
+  const write = async (value) => {
+    await cache.put(request, value).catch(() => {});
+    await trimMedia(cache).catch(() => {});
+  };
   if (response.status === 404) {
     // null, а не '' — Response со статусом 204 не может иметь тело, иначе
     // конструктор бросает TypeError и «отрицательный» кэш не работал.
-    await cache.put(request, new Response(null, { status: 204 })).catch(() => {});
+    const task = write(new Response(null, { status: 204 }));
+    if (event?.waitUntil) event.waitUntil(task); else await task;
     return new Response('', { status: 404 });
   }
-  if (response.ok) await cache.put(request, response.clone()).catch(() => {});
+  if (response.ok) {
+    const task = write(response.clone());
+    if (event?.waitUntil) event.waitUntil(task); else await task;
+  }
   return response;
 }
 
@@ -88,7 +120,7 @@ async function negativeCache(request, cacheName) {
 // Версионные файлы ищем ТОЛЬКО точным совпадением: раньше второй поиск шёл с
 // ignoreSearch и на новый /app.js?v=400 отдавал из кэша старый /app.js?v=399 —
 // поэтому после деплоя браузер продолжал работать на прежней сборке.
-async function shellFirst(request) {
+async function shellFirst(request, event) {
   const url = new URL(request.url);
   const versioned = url.searchParams.has('v');
   const cache = await caches.open(CACHE);
@@ -99,9 +131,14 @@ async function shellFirst(request) {
     if (cached) return cached;
   }
   const fresh = await fetch(request);
-  if (fresh && fresh.ok) {
-    cache.put(request, fresh.clone()).catch(() => {});
-    if (versioned) await dropOldVersions(cache, url).catch(() => {});
+  // Редирект не кэшируем: за ним может быть страница входа, и тогда вместо
+  // скрипта из кэша отдавалась бы чужая страница.
+  if (fresh && fresh.ok && !fresh.redirected) {
+    const task = (async () => {
+      await cache.put(request, fresh.clone()).catch(() => {});
+      if (versioned) await dropOldVersions(cache, url).catch(() => {});
+    })();
+    if (event?.waitUntil) event.waitUntil(task); else await task;
   }
   return fresh;
 }
@@ -117,13 +154,16 @@ async function dropOldVersions(cache, url) {
   }
 }
 
-async function cacheFirst(request, cacheName) {
+async function cacheFirst(request, cacheName, event) {
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
   if (cached) return cached;
   const fresh = await fetch(request);
   if (fresh && fresh.ok) {
-    cache.put(request, fresh.clone()).then(() => trimMedia(cache)).catch(() => {});
+    // Копию сохраняем под тем же событием: без waitUntil воркер могли выгрузить
+    // до записи, и картинка не попадала в кэш.
+    const task = cache.put(request, fresh.clone()).then(() => trimMedia(cache)).catch(() => {});
+    if (event?.waitUntil) event.waitUntil(task); else await task;
   }
   return fresh;
 }
@@ -148,14 +188,14 @@ self.addEventListener('fetch', (event) => {
   if (/^\/(fever|admin)/.test(url.pathname)) return;
   // Неудачные значки запоминаем: иначе битый фавикон запрашивался при каждой отрисовке.
   if (isFavicon(url.pathname)) {
-    event.respondWith(negativeCache(request, MEDIA_CACHE).catch(() => Response.error()));
+    event.respondWith(negativeCache(request, MEDIA_CACHE, event).catch(() => Response.error()));
     return;
   }
   // Остальные /api/ идут в сеть напрямую: у них своя логика обновления.
   if (/^\/api\//.test(url.pathname) && !isMedia(url.pathname)) return;
 
   if (isMedia(url.pathname)) {
-    event.respondWith(cacheFirst(request, MEDIA_CACHE).catch(() => Response.error()));
+    event.respondWith(cacheFirst(request, MEDIA_CACHE, event).catch(() => Response.error()));
     return;
   }
 
@@ -174,8 +214,13 @@ self.addEventListener('fetch', (event) => {
           && String(fresh?.headers.get('content-type') ?? '').includes('text/html');
         if (fresh && fresh.ok && isShellPage) {
           const cache = await caches.open(CACHE);
-          cache.put('/index.html', fresh.clone()).catch(() => {});
-          cache.put(request, fresh.clone()).catch(() => {});
+          // Запись оболочки — под waitUntil: иначе воркер могли выгрузить сразу
+          // после ответа, и свежая страница не попадала в кэш.
+          const task = (async () => {
+            await cache.put('/index.html', fresh.clone()).catch(() => {});
+            await cache.put(request, fresh.clone()).catch(() => {});
+          })();
+          if (event?.waitUntil) event.waitUntil(task); else await task;
         }
         return fresh;
       } catch {
@@ -191,7 +236,7 @@ self.addEventListener('fetch', (event) => {
     }
     if (isStatic(url.pathname)) {
       try {
-        return await shellFirst(request);
+        return await shellFirst(request, event);
       } catch {
         const cached = await caches.match(request, { ignoreSearch: true });
         if (cached) return cached;
