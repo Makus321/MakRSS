@@ -20,7 +20,9 @@ test('P1.2: Basic Auth учитывает лимит входа и предел 
 test('P1.3: ключ Fever в адресной строке не открывает /api/*', () => {
   const core = read('reader-core.mjs');
   const start = core.indexOf('function isAuthenticated(req, url)');
-  const body = core.slice(start, core.indexOf('const isLocalRequest', start));
+  // Окно ограничено самим объявлением: следующая функция может быть любой.
+  const next = core.indexOf('\nfunction ', start + 10);
+  const body = core.slice(start, next > start ? next : start + 2000);
   assert.ok(!body.includes('checkApiKey'), 'api_key снова принимается в isAuthenticated');
 });
 

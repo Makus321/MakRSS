@@ -241,8 +241,6 @@ let lastAddedByFeed = {};      // сколько новых статей при�
 
 let MEDIA_DIR = path.join(DATA_DIR, 'media');
 const SESSION_COOKIE = 'rss_session';
-const SESSION_TTL = 30 * 86400_000;          // «запомнить меня» — 30 дней
-const SHORT_SESSION_TTL = 12 * 3600_000;     // без галочки — до конца дня
 
 // ------------------------------------------------------- идентификаторы для Fever
 
@@ -294,9 +292,17 @@ const authEnabled = () => envAuth() || Boolean(settings().auth?.user);
 
 function sessionSecret() {
   if (envAuth()) return createHash('sha256').update(`env:${AUTH_USER}:${AUTH_PASS}:rss-reader`).digest('hex');
-  const auth = settings().auth;
-  if (!auth.secret) { auth.secret = newSecret(); store.saveStateSoon(); }
-  return auth.secret;
+  // Раньше здесь падало на состоянии без блока auth, а «секретом» могла оказаться
+  // любая строка из файла — подпись сессии должна быть достаточно длинной.
+  const state = settings();
+  if (!state.auth || typeof state.auth !== 'object' || Array.isArray(state.auth)) state.auth = {};
+  const secret = String(state.auth.secret ?? '');
+  if (secret.length < 32) {
+    state.auth.secret = newSecret();
+    store.saveStateSoon();
+    return state.auth.secret;
+  }
+  return secret;
 }
 
 function checkPassword(user, password) {
@@ -331,11 +337,6 @@ function isAuthenticated(req, url) {
   // см. authorizedKey в feverContext.
   return false;
 }
-
-const isLocalRequest = (req) => {
-  const address = req.socket?.remoteAddress ?? '';
-  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
-};
 
 // --------------------------------------------------------------- загрузка
 
@@ -1607,7 +1608,9 @@ const xmlEscape = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp
 function toOpml() {
   const feedLine = (feed) => `      <outline type="rss" text="${xmlEscape(feed.title)}" title="${xmlEscape(feed.title)}" xmlUrl="${xmlEscape(feed.url)}"${feed.siteUrl ? ` htmlUrl="${xmlEscape(feed.siteUrl)}"` : ''}/>`;
   const rootFeeds = db.feeds.filter((f) => !f.folderId).sort((a, b) => a.order - b.order).map(feedLine);
-  const folderBlocks = db.folders.sort((a, b) => a.order - b.order).map((folder) => {
+  // Копия, а не сам массив: sort() сортирует на месте и менял порядок папок в базе
+  // при каждом экспорте OPML.
+  const folderBlocks = [...db.folders].sort((a, b) => a.order - b.order).map((folder) => {
     const feeds = db.feeds.filter((f) => f.folderId === folder.id).sort((a, b) => a.order - b.order).map(feedLine);
     return `    <outline text="${xmlEscape(folder.name)}" title="${xmlEscape(folder.name)}">\n${feeds.join('\n')}\n    </outline>`;
   });
@@ -2675,10 +2678,13 @@ function firstGifFrame(buffer) {
   }
   if (buffer[offset] !== 0x2C) return null;
   const imageStart = offset;
+  // Заголовок кадра — 10 байт; если файл обрезан, читать дальше нечего.
+  if (imageStart + 10 > buffer.length) return null;
   offset += 10;
   const localPacked = buffer[imageStart + 9];
   if (localPacked & 0x80) offset += 3 * (1 << ((localPacked & 0x07) + 1));            // локальная палитра
   offset += 1;                                                                        // размер LZW-кода
+  if (offset > buffer.length) return null;
   offset = skipSubBlocks(offset);
   if (offset > buffer.length) return null;
   return Buffer.concat([buffer.subarray(0, imageStart), buffer.subarray(imageStart, offset), Buffer.from([0x3B])]);
@@ -3370,11 +3376,7 @@ async function api(req, res, url) {
   if (route === 'POST /api/bodies') {
     const body = await readJson(req);
     const ids = Array.isArray(body.ids) ? body.ids.filter((x) => typeof x === 'string').slice(0, 80) : [];
-    // Временная диагностика: сколько тел просили, сколько отдали и за какое время.
-    const startedAt = Date.now();
     const bodies = await bodiesFor(ids);
-    const values = Object.values(bodies ?? {});
-    const filled = values.filter((b) => b && (b.fullHtml || b.content)).length;
     return json(res, 200, { ok: true, bodies });
   }
 
@@ -3888,8 +3890,11 @@ async function api(req, res, url) {
 
   if (route === 'POST /api/tree') {
     const body = await readJson(req);
-    const folders = Array.isArray(body.folders) ? body.folders : [];
-    const feeds = Array.isArray(body.feeds) ? body.feeds : [];
+    // Записи проверяем поштучно: раньше null в массиве ронял обработчик (500),
+    // а гигантский массив заставлял перебирать его целиком.
+    const asList = (value, cap) => (Array.isArray(value) ? value.slice(0, cap) : []);
+    const folders = asList(body.folders, 2000).filter((row) => row && typeof row === 'object' && !Array.isArray(row));
+    const feeds = asList(body.feeds, 5000).filter((row) => row && typeof row === 'object' && !Array.isArray(row));
     const folderIds = new Set(db.folders.map((f) => f.id));
     folders.forEach((incoming, index) => {
       const folder = db.folders.find((f) => f.id === incoming.id);
