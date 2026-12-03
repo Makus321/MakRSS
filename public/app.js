@@ -1995,6 +1995,20 @@ function imageSrc(item) {
   return `/api/thumb?id=${encodeURIComponent(item.id)}`;
 }
 
+/** SVG-заглушка: первая буква названия ленты на цветном круге. */
+function letterPlaceholder(feedId) {
+  const title = feedById(feedId)?.title || (feedId === 'habr-now' ? 'Хабр' : '?');
+  const letter = (title.trim()[0] || '?').toUpperCase();
+  // Цвет постоянный для ленты: считается от id, поэтому не «мигает» между
+  // перерисовками.
+  let hash = 0;
+  for (const ch of String(feedId)) hash = (hash * 31 + ch.charCodeAt(0)) % 360;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+    <rect width="64" height="64" rx="12" fill="hsl(${hash} 32% 32%)"/>
+    <text x="32" y="43" font-family="system-ui, sans-serif" font-size="34" font-weight="600"
+      fill="#ffffff" text-anchor="middle">${esc(letter)}</text></svg>`;
+}
+
 function articleHtml(item) {
   const commentsOnly = state.commentsOnly.has(item.id);
   const expanded = isExpanded(item) || commentsOnly;
@@ -2022,13 +2036,16 @@ function articleHtml(item) {
   // Нужна, чтобы в виде «кратко + картинка» карточки шли ровным рядом, даже если
   // картинок в статье нет или картинка ещё не загрузилась.
   const iconSource = thumbsOn && item.feedId ? `/api/favicon?f=${encodeURIComponent(item.feedId)}` : '';
+  // Совсем без картинки карточка выглядит «дырявой»: если значок ленты не
+  // отдался (нет иконки сайта, витрина без значка), подставляем букву названия.
+  const letterSource = thumbsOn && item.feedId ? `data:image/svg+xml,${encodeURIComponent(letterPlaceholder(item.feedId))}` : '';
   const showThumb = mode === 'compact-thumb' && Boolean(thumbSource || iconSource);
   // У настоящей картинки иконка лежит фоном: пока кадр не пришёл, на его месте
   // видна иконка ленты, а не пустая плашка.
   const thumb = showThumb
     ? `<img class="a-thumb${thumbSource ? '' : ' ph'}" src="${esc(thumbSource || iconSource)}" alt="" loading="lazy"
          referrerpolicy="no-referrer"
-        data-thumb="1"${thumbSource ? ` data-fallback="${esc(iconSource)}" style="background-image:url('${esc(iconSource)}')"` : ''}>`
+        data-thumb="1" data-feed="${esc(item.feedId ?? '')}"${thumbSource ? ` data-fallback="${esc(iconSource)}" style="background-image:url('${esc(iconSource)}')"` : ''}>`
     : '';
   // Картинка показывается только в «Кратко»: от этого зависит отступ текста слева.
   const hasThumb = Boolean(thumb);
@@ -2582,6 +2599,22 @@ function renderList() {
   if (reset) pinActive(listEl.querySelector('.article[data-item]')?.dataset.item ?? null);
   ensureBodiesNeeded();
   setupReadObservers();
+  // Миниатюра не загрузилась: сначала пробуем значок ленты, потом — букву.
+  // Без этого карточка оставалась с пустой плашкой (в том числе в витрине,
+  // у которой своего значка нет).
+  document.addEventListener('error', (event) => {
+    const img = event.target;
+    if (!(img instanceof HTMLImageElement) || !img.hasAttribute('data-thumb')) return;
+    const fallback = img.dataset.fallback;
+    if (fallback) {
+      delete img.dataset.fallback;
+      img.src = fallback;
+      return;
+    }
+    if (img.dataset.letter) return;
+    img.dataset.letter = '1';
+    img.src = `data:image/svg+xml,${encodeURIComponent(letterPlaceholder(img.dataset.feed || ''))}`;
+  }, true);
   requestCommentCounts();
   fillViewport();          // если карточек меньше экрана — догружаем сразу
   fallbackThumbs(listEl);  // битое превью заменяем иконкой ленты

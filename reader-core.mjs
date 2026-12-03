@@ -1217,6 +1217,18 @@ async function fetchFullText(feedId, itemId) {
     target.hasFull = true;
     target.fullTriedAt = new Date().toISOString();
     if (!target.image && usableImage(article.image)) target.image = article.image;
+    // Обложки нет вовсе (Хабр без <enclosure>, а og:image — служебный баннер):
+    // берём первую картинку из текста статьи, чтобы карточка не была пустой.
+    if (!target.image) {
+      const fromBody = firstBodyImage(article.html);
+      if (fromBody) target.image = fromBody;
+    }
+    // Последний шанс — служебное превью сайта (habr.com/share/publication/…):
+    // оно само показывает заголовок и годится вместо пустого места. Проверяем,
+    // что адрес реально отдаёт картинку, — часть таких отвечает 404.
+    if (!target.image && /habr\.com\/share\//i.test(article.image ?? '') && await reachableImage(article.image)) {
+      target.image = article.image;
+    }
     if (!target.excerpt) target.excerpt = htmlToText(article.html).slice(0, 400);
     store.saveStateSoon(400, { bump: false });
     fullTextDone += 1;
@@ -2089,7 +2101,13 @@ async function faviconFor(feed) {
 }
 
 async function serveFavicon(req, res, url) {
-  const feed = feedById(url.searchParams.get('f') ?? '');
+  const feedId = url.searchParams.get('f') ?? '';
+  // Витрина «Читают сейчас» — не подписка, её нет в db.feeds, поэтому значка
+  // для неё не было вовсе: в карточках без обложки оставалась пустая плашка.
+  const feed = feedById(feedId)
+    ?? (feedId === HABR_NOW_ID
+      ? { id: HABR_NOW_ID, siteUrl: 'https://habr.com', url: 'https://habr.com/ru/feed/', title: HABR_NOW_TITLE }
+      : null);
   if (!feed) { res.writeHead(404).end('нет такой подписки'); return; }
   const icon = await faviconFor(feed);
   if (icon.status !== 'ok') { res.writeHead(404, { 'cache-control': 'private, max-age=3600' }).end('иконки нет'); return; }
@@ -2844,6 +2862,15 @@ function usableImage(url) {
  * Проверяет, что картинка реально отдаётся. Нужно для служебных превью Хабра
  * (habr.com/share/publication/…): часть из них отдаёт 404, часть работает.
  */
+/** Первая нормальная картинка из текста статьи — для карточки без обложки. */
+function firstBodyImage(html) {
+  for (const m of String(html ?? '').matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)) {
+    const url = m[1].replace(/&amp;/g, '&').trim();
+    if (usableImage(url)) return url;
+  }
+  return '';
+}
+
 async function reachableImage(url) {
   const value = String(url ?? '').trim();
   if (!/^https?:\/\//i.test(value)) return false;
