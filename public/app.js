@@ -3271,6 +3271,21 @@ async function goRelative(id, delta) {
   state.limit = Math.max(state.limit, Math.min(items.length, Math.max(index, index + delta) + 6));
   // Ничего не раскрываем и не сворачиваем: просто прокручиваем список к соседней
   // статье. Открывать её — отдельное решение пользователя.
+  //
+  // Соседней статьи может ещё не быть в списке: limit вырос, но перерисовки не
+  // было. Раньше в этом случае не находилась карточка, прокрутка не выполнялась,
+  // а кнопки всех статей оставались скрытыми (display: none) навсегда.
+  let targetEl = document.querySelector(`.article[data-item="${cssId(target.id)}"]`);
+  if (!targetEl) {
+    renderList();
+    targetEl = document.querySelector(`.article[data-item="${cssId(target.id)}"]`);
+  }
+  if (!targetEl) {
+    // Карточки так и нет — возвращаем кнопкам обычное место и говорим об этом.
+    positionArticleActions();
+    toast('Не удалось перейти к следующей статье');
+    return;
+  }
   state.selectedId = target.id;
   // Кнопки старой статьи прячем сразу: после прокрутки positionArticleActions
   // вернёт их на место в карточке, а плавать будет только новая статья.
@@ -3283,7 +3298,10 @@ async function goRelative(id, delta) {
     actions.style.display = 'none';
   }
   renderToolbar();
-  scrollArticleToTop(document.querySelector(`.article[data-item="${cssId(target.id)}"]`));
+  scrollArticleToTop(targetEl);
+  // Кнопки возвращаем сразу, не ожидая следующей прокрутки: иначе соседняя
+  // карточка открывалась без панели действий.
+  positionArticleActions();
 }
 
 /**
