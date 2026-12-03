@@ -3,6 +3,10 @@ Description=RSS/Atom reader (local web server)
 Documentation=file://__APP_DIR__/README.md
 After=network-online.target
 Wants=network-online.target
+# Слишком частые перезапуски обычно означают, что сервис не может стартовать:
+# не крутим его бесконечно, а останавливаемся и оставляем след в журнале.
+StartLimitIntervalSec=120
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -28,6 +32,19 @@ ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 RestrictNamespaces=yes
 LockPersonality=yes
+RestrictRealtime=yes
+# Службе не нужны ни устройства, ни часы, ни журнал ядра, ни права root:
+# cwebp (необязательный сжиматель картинок) работает с файлами, возможностей не требует.
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+# Сеть только обычная: AF_UNIX нужен Node, AF_NETLINK — резолверу имён.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Файлы, создаваемые службой, не должны быть доступны на запись посторонним.
+UMask=0027
 ReadWritePaths=__DATA_DIR__
 MemoryMax=1G
 
