@@ -2058,11 +2058,12 @@ function articleHtml(item) {
   // Совсем без картинки карточка выглядит «дырявой»: если значок ленты не
   // отдался (нет иконки сайта, витрина без значка), подставляем букву названия.
   const letterSource = thumbsOn && item.feedId ? `data:image/svg+xml,${encodeURIComponent(letterPlaceholder(item.feedId))}` : '';
-  const showThumb = mode === 'compact-thumb' && Boolean(thumbSource || iconSource);
-  // У настоящей картинки иконка лежит фоном: пока кадр не пришёл, на его месте
-  // видна иконка ленты, а не пустая плашка.
+  // Буква видна всегда: это цветной квадрат с первой буквой названия ленты.
+  // Значок сайта оставляем фоном — он часто прозрачный и в светлой теме теряется.
+  const placeholder = letterSource || iconSource;
+  const showThumb = mode === 'compact-thumb' && Boolean(thumbSource || placeholder);
   const thumb = showThumb
-    ? `<img class="a-thumb${thumbSource ? '' : ' ph'}" src="${esc(thumbSource || iconSource)}" alt="" loading="lazy"
+    ? `<img class="a-thumb${thumbSource ? '' : ' ph'}" src="${esc(thumbSource || placeholder)}" alt="" loading="lazy"
          referrerpolicy="no-referrer"
         data-thumb="1" data-feed="${esc(item.feedId ?? '')}"${thumbSource ? ` data-fallback="${esc(iconSource)}" style="background-image:url('${esc(iconSource)}')"` : ''}>`
     : '';
