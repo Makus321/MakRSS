@@ -2062,10 +2062,14 @@ function articleHtml(item) {
   // Значок сайта оставляем фоном — он часто прозрачный и в светлой теме теряется.
   const placeholder = letterSource || iconSource;
   const showThumb = mode === 'compact-thumb' && Boolean(thumbSource || placeholder);
+  // Фоном всегда лежит заглушка-буква: пока миниатюра не пришла (или не удалась),
+  // видно цветной квадрат с буквой, а не пустую плашку. После загрузки кадра
+  // обработчик load снимает фон, чтобы буква не просвечивала сквозь PNG.
+  const thumbBack = placeholder ? ` style="background-image:url('${esc(placeholder)}')"` : '';
   const thumb = showThumb
     ? `<img class="a-thumb${thumbSource ? '' : ' ph'}" src="${esc(thumbSource || placeholder)}" alt="" loading="lazy"
          referrerpolicy="no-referrer"
-        data-thumb="1" data-feed="${esc(item.feedId ?? '')}"${thumbSource ? ` data-fallback="${esc(iconSource)}" style="background-image:url('${esc(iconSource)}')"` : ''}>`
+        data-thumb="1" data-feed="${esc(item.feedId ?? '')}"${thumbSource ? ` data-fallback="${esc(iconSource)}"` : ''}${thumbBack}>`
     : '';
   // Картинка показывается только в «Кратко»: от этого зависит отступ текста слева.
   const hasThumb = Boolean(thumb);
@@ -2625,6 +2629,13 @@ function renderList() {
   // Миниатюра не загрузилась: сначала пробуем значок ленты, потом — букву.
   // Без этого карточка оставалась с пустой плашкой (в том числе в витрине,
   // у которой своего значка нет).
+  document.addEventListener('load', (event) => {
+    const img = event.target;
+    if (!(img instanceof HTMLImageElement) || !img.hasAttribute('data-thumb')) return;
+    // Кадр пришёл — заглушка-буква больше не нужна: иначе просвечивала бы
+    // сквозь прозрачные места PNG.
+    img.style.backgroundImage = '';
+  }, true);
   document.addEventListener('error', (event) => {
     const img = event.target;
     if (!(img instanceof HTMLImageElement) || !img.hasAttribute('data-thumb')) return;
