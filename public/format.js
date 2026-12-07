@@ -53,7 +53,10 @@ export function letterSvg(feedId, title) {
   const letter = (label[0] || '?').toUpperCase();
   let hash = 0;
   for (const ch of String(feedId ?? '')) hash = (hash * 31 + ch.charCodeAt(0)) % 360;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  // preserveAspectRatio="slice": квадратную заглушку можно растянуть на кадр
+   // любой пропорции — буква остаётся по центру и не искажается.
+   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"
+    preserveAspectRatio="xMidYMid slice">
     <rect width="64" height="64" rx="12" fill="hsl(${hash} 32% 32%)"/>
     <text x="32" y="43" font-family="system-ui, sans-serif" font-size="34" font-weight="600"
       fill="#ffffff" text-anchor="middle">${esc(letter)}</text></svg>`;

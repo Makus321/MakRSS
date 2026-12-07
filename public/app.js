@@ -2051,16 +2051,13 @@ function articleHtml(item) {
   // иначе при листании качались полноразмерные фотографии.
   const thumbsOn = state.prefs.thumbs !== false;
   const thumbSource = thumbsOn && item.image ? imageSrc(item) : '';
-  // Заглушка вместо картинки — иконка ленты, увеличенная до размера превью.
-  // Нужна, чтобы в виде «кратко + картинка» карточки шли ровным рядом, даже если
-  // картинок в статье нет или картинка ещё не загрузилась.
-  const iconSource = thumbsOn && item.feedId ? `/api/favicon?f=${encodeURIComponent(item.feedId)}` : '';
-  // Совсем без картинки карточка выглядит «дырявой»: если значок ленты не
-  // отдался (нет иконки сайта, витрина без значка), подставляем букву названия.
-  const letterSource = thumbsOn && item.feedId ? `data:image/svg+xml,${encodeURIComponent(letterPlaceholder(item.feedId))}` : '';
-  // Буква видна всегда: это цветной квадрат с первой буквой названия ленты.
-  // Значок сайта оставляем фоном — он часто прозрачный и в светлой теме теряется.
-  const placeholder = letterSource || iconSource;
+  // Заглушка вместо картинки целиком клиентская: цветной квадрат с первой буквой
+  // названия ленты. Раньше сюда шёл /api/favicon — маленький прозрачный значок,
+  // который в светлой теме почти не виден, а без интернета не грузится вовсе.
+  const placeholder = thumbsOn && item.feedId
+    ? `data:image/svg+xml,${encodeURIComponent(letterPlaceholder(item.feedId))}`
+    : '';
+  // Буква видна всегда, ничего с сервера для неё не нужно — работает и без сети.
   const showThumb = mode === 'compact-thumb' && Boolean(thumbSource || placeholder);
   // Фоном всегда лежит заглушка-буква: пока миниатюра не пришла (или не удалась),
   // видно цветной квадрат с буквой, а не пустую плашку. После загрузки кадра
@@ -2069,7 +2066,7 @@ function articleHtml(item) {
   const thumb = showThumb
     ? `<img class="a-thumb${thumbSource ? '' : ' ph'}" src="${esc(thumbSource || placeholder)}" alt="" loading="lazy"
          referrerpolicy="no-referrer"
-        data-thumb="1" data-feed="${esc(item.feedId ?? '')}"${thumbSource ? ` data-fallback="${esc(iconSource)}"` : ''}${thumbBack}>`
+        data-thumb="1" data-feed="${esc(item.feedId ?? '')}"${thumbSource ? ` data-fallback="${esc(placeholder)}"` : ''}${thumbBack}>`
     : '';
   // Картинка показывается только в «Кратко»: от этого зависит отступ текста слева.
   const hasThumb = Boolean(thumb);

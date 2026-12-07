@@ -11,9 +11,10 @@ const app = readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
 const css = readFileSync(path.join(ROOT, 'public/style.css'), 'utf8');
 
 test('заглушка-буква действительно используется в разметке превью', () => {
-  assert.ok(app.includes('const placeholder = letterSource || iconSource;'), 'буква не попадает в src');
+  assert.ok(app.includes('const placeholder = thumbsOn && item.feedId'), 'нет клиентской заглушки');
+  assert.ok(app.includes('letterPlaceholder(item.feedId)'), 'буква не рисуется на клиенте');
   assert.ok(app.includes('Boolean(thumbSource || placeholder)'), 'превью не показывается без картинки');
-  assert.ok(app.includes('src="${esc(thumbSource || placeholder)}"'), 'в src по-прежнему только значок ленты');
+  assert.ok(app.includes('src="${esc(thumbSource || placeholder)}"'), 'в src не подставляется заглушка');
 });
 
 test('буква рисуется для витрины «Читают сейчас»', () => {
@@ -32,5 +33,16 @@ test('у заглушки есть различимый фон в обеих т�
 test('после загрузки настоящей обложки превью заменяется', () => {
   assert.ok(app.includes('item.image = res.image; patchCard(id, { background: true })'),
     'обложка не подставляется в карточку');
-  assert.ok(app.includes('data-fallback="${esc(iconSource)}"'), 'нет запасного значка для настоящей картинки');
+  // Запасной картинкой тоже служит буква: значок с сервера без сети не придёт.
+  assert.ok(app.includes('data-fallback="${esc(placeholder)}"'), 'запасная картинка не клиентская');
+  // Значок с сервера остаётся только в дереве подписок, не в карточках.
+  const cardBlock = app.slice(app.indexOf('const showThumb'), app.indexOf('const hasThumb'));
+  assert.ok(!cardBlock.includes('/api/favicon'), 'карточка снова просит значок с сервера');
+});
+
+test('заглушка заполняет кадр любой пропорции', () => {
+  assert.match(letterSvg('feed-1', 'Хабр'), /preserveAspectRatio="xMidYMid slice"/, 'квадрат не растянется на кадр');
+  assert.ok(css.includes('.article.has-thumb .a-thumb.ph { object-fit: cover;'), 'буква остаётся квадратом по центру');
+  assert.ok(/.article.has-thumb .a-thumb\[data-fallback\] \{\s*background-size: cover;/.test(css),
+    'фон заглушки у настоящей картинки не растягивается');
 });

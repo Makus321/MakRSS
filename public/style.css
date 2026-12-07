@@ -640,7 +640,8 @@ select:hover, select:focus, select:active { border-radius: 8px; border-color: va
    остальных — карточки шли разного размера. */
 .a-thumb {
   display: none;
-  /* Заглушка-буква лежит фоном: она видна, пока кадр не загрузился. */
+  /* Заглушка-буква лежит фоном: она видна, пока кадр не загрузился, и тянется
+     по размеру кадра, а не остаётся квадратом по центру. */
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
@@ -1179,10 +1180,11 @@ body.logged-out #login-modal .modal-box { margin: 8vh auto 0; }
 /* Заглушка: иконка ленты увеличена ровно до размера превью и не обрезается.
    Никакого padding в процентах: он считается от ширины контейнера и раздувал
    плашку до квадрата вместо пропорций картинки. */
-.article.has-thumb .a-thumb.ph { object-fit: contain; padding: 0; background: var(--panel-2); }
-/* Настоящая картинка: пока кадр не пришёл, в её рамке видна иконка ленты. */
+.article.has-thumb .a-thumb.ph { object-fit: cover; padding: 0; background: var(--panel-2); }
+/* Настоящая картинка: пока кадр не пришёл, в её рамке видна заглушка-буква.
+   cover, а не contain: иначе квадратная буква стояла посреди широкой рамки. */
 .article.has-thumb .a-thumb[data-fallback] {
-  background-size: contain; background-position: center; background-repeat: no-repeat;
+  background-size: cover; background-position: center; background-repeat: no-repeat;
 }
 .new-row .note { flex: 1 1 auto; min-width: 0; }
 .new-row #new-show { margin-left: auto; }
