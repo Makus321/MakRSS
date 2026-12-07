@@ -5949,6 +5949,14 @@ function setupPwa() {
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname))) {
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+      .then((registration) => {
+        // Установленное приложение (PWA) держит оболочку сутками: проверяем
+        // обновление сами — при возврате на экран и раз в полчаса.
+        const check = () => registration.update().catch(() => {});
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+        setInterval(check, 30 * 60_000);
+        check();
+      })
       .catch(() => { /* без воркера всё работает как раньше */ });
     // Новая версия оболочки приходит сама: как только воркер активировался,
     // перезагружаем страницу один раз — иначе в установленном приложении
