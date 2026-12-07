@@ -80,3 +80,12 @@ test('сбой листа не оставляет человека без кар
   assert.ok(share.includes("toast('Поделиться не вышло — картинка сохранена')"), 'нет сохранения при сбое');
   assert.ok(share.includes("if (shareErr?.name === 'AbortError') return;"), 'отмена листа считается ошибкой');
 });
+
+
+test('кнопка не остаётся выключенной после первой отправки', () => {
+  assert.ok(app.includes("pointerdown', () => {"), 'касание не снимает блокировку');
+  assert.ok(app.includes('if (shareBtn?.disabled) shareBtn.disabled = false;'), 'нет снятия блокировки');
+  assert.ok(app.includes('if (shareBtn) shareBtn.disabled = false;'), 'кнопка не сбрасывается при открытии/закрытии');
+  assert.ok(share.includes('20_000'), 'нет страховки по таймауту');
+  assert.ok(share.includes("document.addEventListener('visibilitychange', unlock"), 'нет разблокировки при возврате в приложение');
+});

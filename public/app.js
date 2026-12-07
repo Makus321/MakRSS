@@ -5119,6 +5119,10 @@ function openLightbox(image) {
   };
   box.hidden = false;
   document.body.classList.add('lightbox-open');
+  // Новая картинка — новая попытка: кнопка точно активна, даже если прошлая
+  // отправка «зависла» в системе.
+  const shareBtn = $('#lightbox-share');
+  if (shareBtn) shareBtn.disabled = false;
   // Заранее скачиваем картинку: к моменту нажатия «Поделиться» файл уже готов,
   // и нативный лист вызывается сразу — без ожиданий внутри обработчика.
   prepareLightboxFile().catch(() => {});
@@ -5246,7 +5250,14 @@ async function shareLightboxImage() {
     }
     toast(`Не удалось поделиться: ${err.message ?? err}`, true);
   } finally {
-    if (button) button.disabled = false;
+    if (button) {
+      button.disabled = false;
+      // Нативный лист на Android иногда не завершает промис и оставляет кнопку
+      // заблокированной: страхуемся таймаутом и возвратом в приложение.
+      setTimeout(() => { if (button.isConnected) button.disabled = false; }, 20_000);
+      const unlock = () => { button.disabled = false; document.removeEventListener('visibilitychange', unlock); };
+      document.addEventListener('visibilitychange', unlock, { once: true });
+    }
     // ?debug=1 — показываем шаги на экране: с телефона иначе не увидеть.
     if (DEBUG && trace.length) {
       console.info('[share]', trace.join(' · '));
@@ -5261,6 +5272,8 @@ function closeLightbox() {
   if (!box) return;
   box.hidden = true;
   if (big) big.removeAttribute('src');   // не держим картинку в памяти
+  const shareBtn = $('#lightbox-share');
+  if (shareBtn) shareBtn.disabled = false;
   document.body.classList.remove('lightbox-open');
 }
 
@@ -5688,6 +5701,12 @@ function setupLightboxHandlers() {
     event.preventDefault();
     closeLightbox();
   });
+  // Кнопка не должна «залипать» выключенной: если прошлая отправка застряла
+  // в системе, любое касание просмотра снова делает её активной.
+  $('#lightbox')?.addEventListener('pointerdown', () => {
+    const shareBtn = $('#lightbox-share');
+    if (shareBtn?.disabled) shareBtn.disabled = false;
+  }, { capture: true });
   $('#lightbox-share')?.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
