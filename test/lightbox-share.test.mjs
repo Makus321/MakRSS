@@ -30,7 +30,9 @@ test('поделиться отдаёт файл, а не адрес прокс�
   assert.ok(share.includes('new File([blob], name'), 'файл не создаётся');
   assert.ok(share.includes('navigator.share({ files: [file], title })'), 'файл не передаётся в лист «Поделиться»');
   assert.ok(!/navigator\.share\(\{\s*title,\s*url:/.test(share), 'снова отправляется ссылка');
-  assert.ok(share.includes('imageFileName(data.title || title, blob.type, src)'), 'имя файла не из заголовка');
+  // Имя считается при подготовке файла и при докачке в момент нажатия.
+  assert.ok(app.includes('imageFileName(data.title, blob.type, data.src)'), 'имя файла не из заголовка (подготовка)');
+  assert.ok(share.includes('imageFileName(data.title || title, type, src)'), 'имя файла не из заголовка (докачка)');
 });
 
 test('без поддержки файлов картинка сохраняется', () => {
@@ -55,4 +57,23 @@ test('исходный адрес картинки сохраняется для
 test('кнопка блокируется, пока идёт отправка', () => {
   assert.ok(share.includes('button.disabled = true'), 'кнопка не блокируется');
   assert.ok(share.includes('button.disabled = false'), 'кнопка не разблокируется');
+});
+
+
+test('файл уходит с типом картинки, иначе Android покажет «Поделиться текстом»', () => {
+  assert.ok(app.includes('function safeImageMime('), 'тип файла не нормализуется');
+  assert.ok(share.includes('safeImageMime(type, name)'), 'File создаётся с сырым типом');
+  assert.ok(share.includes("if (!/^image\\//i.test(file.type)) throw"), 'нет страховки от текстового листа');
+  assert.ok(app.includes('if (navigator.canShare?.({ files: [file] }) && navigator.share)'), 'лист вызывается не с файлами');
+});
+
+test('картинка готовится заранее, при открытии просмотра', () => {
+  assert.ok(app.includes('prepareLightboxFile().catch'), 'файл не готовится заранее');
+  assert.ok(app.includes('data.blob = blob'), 'готовый файл не сохраняется');
+  assert.ok(share.includes('let blob = data.blob'), 'поделиться не использует готовый файл');
+});
+
+test('сбой листа не оставляет человека без картинки', () => {
+  assert.ok(share.includes("toast('Поделиться не вышло — картинка сохранена')"), 'нет сохранения при сбое');
+  assert.ok(share.includes("if (shareErr?.name === 'AbortError') return;"), 'отмена листа считается ошибкой');
 });

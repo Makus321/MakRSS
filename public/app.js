@@ -5119,6 +5119,41 @@ function openLightbox(image) {
   };
   box.hidden = false;
   document.body.classList.add('lightbox-open');
+  // Заранее скачиваем картинку: к моменту нажатия «Поделиться» файл уже готов,
+  // и нативный лист вызывается сразу — без ожиданий внутри обработчика.
+  prepareLightboxFile().catch(() => {});
+}
+
+/** Кладёт готовый файл картинки в состояние просмотра (для «Поделиться»). */
+async function prepareLightboxFile() {
+  const data = state.lightboxShare;
+  if (!data?.src || data.blob) return;
+  const current = () => state.lightboxShare === data;
+  try {
+    const response = await fetch(data.src, { credentials: 'include' });
+    if (!response.ok) return;
+    const blob = await response.blob();
+    if (!blob.size || !current()) return;
+    data.blob = blob;
+    data.fileName = imageFileName(data.title, blob.type, data.src);
+    data.fileType = blob.type || 'image/jpeg';
+  } catch { /* попробуем ещё раз при нажатии */ }
+}
+
+/**
+ * Тип файла для листа «Поделиться»: только image/*.
+ * С application/octet-stream (так отдают некоторые сайты) Android открывает
+ * «Поделиться текстом» с пустым полем вместо картинки.
+ */
+function safeImageMime(type, name = '') {
+  const mime = String(type || '').split(';')[0].trim().toLowerCase();
+  if (/^image\/[a-z0-9.+-]+$/.test(mime) && mime !== 'image/svg+xml') return mime;
+  const ext = /\.([a-z0-9]{2,5})$/i.exec(String(name))?.[1]?.toLowerCase() ?? '';
+  const byExt = {
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png',
+    webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', ico: 'image/x-icon',
+  };
+  return byExt[ext] || 'image/jpeg';
 }
 
 /** Сохраняет готовый файл картинки: запасной путь, когда лист «Поделиться» недоступен. */
@@ -5144,25 +5179,42 @@ function saveImageBlob(blob, name) {
  */
 async function shareLightboxImage() {
   const data = state.lightboxShare;
-  if (!data?.src) return;
+  if (!data?.src) { toast('Картинка ещё не загрузилась', true); return; }
   const title = String(data.title || 'Картинка').trim();
   const button = $('#lightbox-share');
   if (button) button.disabled = true;
   try {
-    // Картинка уже показана в просмотре: берём её адрес оттуда, он бывает
-    // и /api/img, и data:, и прямой.
-    const src = $('#lightbox-img')?.currentSrc || $('#lightbox-img')?.src || data.src;
-    const response = await fetch(src, { credentials: 'include' });
-    if (!response.ok) throw new Error(`картинка не получена (${response.status})`);
-    const blob = await response.blob();
-    if (!blob.size) throw new Error('пустой файл');
-    // Расширение берём и из адреса: часть сайтов отдаёт тип application/octet-stream.
-    const name = imageFileName(data.title || title, blob.type, src);
-    const file = new File([blob], name, { type: blob.type || 'image/jpeg' });
+    // Файл обычно уже готов (готовили при открытии просмотра). Если нет —
+    // докачиваем, но лист всё равно вызываем с готовым файлом.
+    let blob = data.blob;
+    let type = data.fileType;
+    let name = data.fileName;
+    if (!blob) {
+      const src = $('#lightbox-img')?.currentSrc || $('#lightbox-img')?.src || data.src;
+      const response = await fetch(src, { credentials: 'include' });
+      if (!response.ok) throw new Error(`картинка не получена (${response.status})`);
+      blob = await response.blob();
+      if (!blob.size) throw new Error('пустой файл');
+      type = blob.type;
+      // Расширение берём и из адреса: часть сайтов отдаёт application/octet-stream.
+      name = imageFileName(data.title || title, type, src);
+    }
+    const file = new File([blob], name, { type: safeImageMime(type, name) });
 
     if (navigator.canShare?.({ files: [file] }) && navigator.share) {
-      await navigator.share({ files: [file], title });
-      return;
+      try {
+        // Страховка: лист с не-картинкой показывал бы «Поделиться текстом».
+        if (!/^image\//i.test(file.type)) throw new Error('файл не картинка');
+        await navigator.share({ files: [file], title });
+        return;
+      } catch (shareErr) {
+        if (shareErr?.name === 'AbortError') return;      // пользователь закрыл лист
+        // Лист открылся, но система не смогла передать файл: вместо ругани
+        // сохраняем картинку — цель человека всё равно получить картинку.
+        saveImageBlob(blob, name);
+        toast('Поделиться не вышло — картинка сохранена');
+        return;
+      }
     }
     // На компьютере листа с файлами нет — сохраняем картинку файлом.
     saveImageBlob(blob, name);
