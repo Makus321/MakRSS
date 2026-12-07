@@ -178,14 +178,14 @@ function applySettings(payload) {
 }
 
 
-function toast(message, isError = false, place = 'bottom') {
+function toast(message, isError = false, place = 'bottom', ms) {
   if (isError && isNetworkError(message)) return;
   const el = $('#toast');
   el.textContent = message;
   el.className = `toast${isError ? ' err' : ''}${place === 'top' ? ' top' : ''}`;
   el.hidden = false;
   clearTimeout(el._timer);
-  el._timer = setTimeout(() => { el.hidden = true; }, isError ? 6000 : 2500);
+  el._timer = setTimeout(() => { el.hidden = true; }, ms ?? (isError ? 6000 : 2500));
 }
 
 // --------------------------------------------------------------------- темы
@@ -5250,7 +5250,7 @@ async function shareLightboxImage() {
     // ?debug=1 — показываем шаги на экране: с телефона иначе не увидеть.
     if (DEBUG && trace.length) {
       console.info('[share]', trace.join(' · '));
-      toast(trace.join(' · '), false, 'top');
+      toast(trace.join(' · '), false, 'top', 15000);
     }
   }
 }
