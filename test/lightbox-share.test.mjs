@@ -20,11 +20,17 @@ test('имя файла: из заголовка и типа картинки', 
   assert.ok(imageFileName('я'.repeat(200), 'image/png').length <= 66);
 });
 
+test('расширение файла берётся и из адреса картинки', () => {
+  assert.equal(imageFileName('Т', 'application/octet-stream', 'https://cdn/a/pic.jfif'), 'т.jpg');
+  assert.equal(imageFileName('Т', '', 'https://cdn/a/pic.webp?v=1'), 'т.webp');
+  assert.equal(imageFileName('Т', 'image/x-icon'), 'т.ico');
+});
+
 test('поделиться отдаёт файл, а не адрес прокси', () => {
   assert.ok(share.includes('new File([blob], name'), 'файл не создаётся');
   assert.ok(share.includes('navigator.share({ files: [file], title })'), 'файл не передаётся в лист «Поделиться»');
   assert.ok(!/navigator\.share\(\{\s*title,\s*url:/.test(share), 'снова отправляется ссылка');
-  assert.ok(share.includes('imageFileName(data.title || title, blob.type)'), 'имя файла не из заголовка');
+  assert.ok(share.includes('imageFileName(data.title || title, blob.type, src)'), 'имя файла не из заголовка');
 });
 
 test('без поддержки файлов картинка сохраняется', () => {

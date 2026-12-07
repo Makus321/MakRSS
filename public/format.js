@@ -67,13 +67,20 @@ export function letterSvg(feedId, title) {
  * Нужно и для «Поделиться», и для сохранения: раньше файл всегда назывался
  * image.jpg, даже если это был PNG.
  */
-export function imageFileName(title, type = '') {
+export function imageFileName(title, type = '', url = '') {
   const mime = String(type || '').split(';')[0].trim().toLowerCase();
   const known = {
     'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
     'image/gif': 'gif', 'image/avif': 'avif', 'image/svg+xml': 'svg', 'image/bmp': 'bmp',
+    'image/tiff': 'tiff', 'image/heic': 'heic',
+    'image/x-icon': 'ico', 'image/vnd.microsoft.icon': 'ico',
   };
-  const ext = known[mime] || (mime.startsWith('image/') ? mime.slice(6).replace(/[^a-z0-9]/g, '') : '') || 'jpg';
+  // Незнакомый тип: сначала смотрим расширение в адресе, потом тип, потом jpg.
+  const fromUrl = /\.([a-z0-9]{2,5})(?:$|[?#])/i.exec(String(url ?? ''))?.[1]?.toLowerCase() ?? '';
+  const plausible = /^(jpe?g|jfif|png|gif|webp|avif|svg|bmp|tiff|heic|ico)$/.test(fromUrl) ? fromUrl.replace('jfif', 'jpg') : '';
+  const ext = known[mime] || plausible
+    || (mime.startsWith('image/') ? mime.slice(6).replace(/[^a-z0-9]/g, '').replace('xicon', 'ico') : '')
+    || 'jpg';
   const base = String(title ?? '')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, '-')

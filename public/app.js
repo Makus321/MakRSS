@@ -5156,7 +5156,8 @@ async function shareLightboxImage() {
     if (!response.ok) throw new Error(`картинка не получена (${response.status})`);
     const blob = await response.blob();
     if (!blob.size) throw new Error('пустой файл');
-    const name = imageFileName(data.title || title, blob.type);
+    // Расширение берём и из адреса: часть сайтов отдаёт тип application/octet-stream.
+    const name = imageFileName(data.title || title, blob.type, src);
     const file = new File([blob], name, { type: blob.type || 'image/jpeg' });
 
     if (navigator.canShare?.({ files: [file] }) && navigator.share) {
