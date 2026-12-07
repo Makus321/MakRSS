@@ -5183,6 +5183,8 @@ async function shareLightboxImage() {
   const title = String(data.title || 'Картинка').trim();
   const button = $('#lightbox-share');
   if (button) button.disabled = true;
+  const trace = [];               // шаги для диагностики (?debug=1)
+  const note = (step) => { trace.push(step); };
   try {
     // Файл обычно уже готов (готовили при открытии просмотра). Если нет —
     // докачиваем, но лист всё равно вызываем с готовым файлом.
@@ -5196,18 +5198,23 @@ async function shareLightboxImage() {
       blob = await response.blob();
       if (!blob.size) throw new Error('пустой файл');
       type = blob.type;
+      note(`загружено ${blob.size} байт, тип ${type || 'нет'}`);
       // Расширение берём и из адреса: часть сайтов отдаёт application/octet-stream.
       name = imageFileName(data.title || title, type, src);
     }
     const file = new File([blob], name, { type: safeImageMime(type, name) });
 
-    if (navigator.canShare?.({ files: [file] }) && navigator.share) {
+    let canShare = false;
+    try { canShare = Boolean(navigator.canShare?.({ files: [file] }) && navigator.share); } catch { canShare = false; }
+    note(`файл ${file.name} (${file.type}, ${file.size} б), canShare=${canShare}`);
+    if (canShare) {
       try {
         // Страховка: лист с не-картинкой показывал бы «Поделиться текстом».
         if (!/^image\//i.test(file.type)) throw new Error('файл не картинка');
         await navigator.share({ files: [file], title });
         return;
       } catch (shareErr) {
+        note(`лист: ${shareErr?.name ?? 'ошибка'} ${shareErr?.message ?? ''}`.trim());
         if (shareErr?.name === 'AbortError') return;      // пользователь закрыл лист
         // Лист открылся, но система не смогла передать файл: вместо ругани
         // сохраняем картинку — цель человека всё равно получить картинку.
@@ -5240,6 +5247,11 @@ async function shareLightboxImage() {
     toast(`Не удалось поделиться: ${err.message ?? err}`, true);
   } finally {
     if (button) button.disabled = false;
+    // ?debug=1 — показываем шаги на экране: с телефона иначе не увидеть.
+    if (DEBUG && trace.length) {
+      console.info('[share]', trace.join(' · '));
+      toast(trace.join(' · '), false, 'top');
+    }
   }
 }
 

@@ -67,6 +67,22 @@ export function letterSvg(feedId, title) {
  * Нужно и для «Поделиться», и для сохранения: раньше файл всегда назывался
  * image.jpg, даже если это был PNG.
  */
+// Кириллица в имени файла: часть приложений-получателей не принимает такие
+// имена и «поделиться» молча падает. Переводим в латиницу.
+const TRANSLIT = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i',
+  й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't',
+  у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ъ: '', ы: 'y', ь: '',
+  э: 'e', ю: 'yu', я: 'ya',
+};
+function toLatin(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .split('')
+    .map((ch) => (TRANSLIT[ch] !== undefined ? TRANSLIT[ch] : ch))
+    .join('');
+}
+
 export function imageFileName(title, type = '', url = '') {
   const mime = String(type || '').split(';')[0].trim().toLowerCase();
   const known = {
@@ -81,9 +97,9 @@ export function imageFileName(title, type = '', url = '') {
   const ext = known[mime] || plausible
     || (mime.startsWith('image/') ? mime.slice(6).replace(/[^a-z0-9]/g, '').replace('xicon', 'ico') : '')
     || 'jpg';
-  const base = String(title ?? '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, '-')
+  // Только латиница, цифры и дефис: такое имя принимают любые получатели.
+  const base = toLatin(title)
+    .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 60) || 'image';
   return `${base}.${ext}`;

@@ -11,19 +11,21 @@ const app = readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
 const share = app.slice(app.indexOf('async function shareLightboxImage'), app.indexOf('function closeLightbox'));
 
 test('имя файла: из заголовка и типа картинки', () => {
-  assert.equal(imageFileName('Заголовок статьи', 'image/png'), 'заголовок-статьи.png');
+  assert.equal(imageFileName('Заголовок статьи', 'image/png'), 'zagolovok-stati.png');
+  // Кириллица переводится в латиницу: часть получателей такие имена не принимает.
+  assert.equal(imageFileName('Щука', 'image/jpeg'), 'shchuka.jpg');
   assert.equal(imageFileName('a b/c', 'image/jpeg'), 'a-b-c.jpg');
   assert.equal(imageFileName('', 'image/webp'), 'image.webp');
-  assert.equal(imageFileName('снимок', 'application/octet-stream'), 'снимок.jpg');
+  assert.equal(imageFileName('снимок', 'application/octet-stream'), 'snimok.jpg');
   assert.equal(imageFileName('x', 'image/svg+xml'), 'x.svg');
   // Очень длинный заголовок не превращается в километровое имя.
   assert.ok(imageFileName('я'.repeat(200), 'image/png').length <= 66);
 });
 
 test('расширение файла берётся и из адреса картинки', () => {
-  assert.equal(imageFileName('Т', 'application/octet-stream', 'https://cdn/a/pic.jfif'), 'т.jpg');
-  assert.equal(imageFileName('Т', '', 'https://cdn/a/pic.webp?v=1'), 'т.webp');
-  assert.equal(imageFileName('Т', 'image/x-icon'), 'т.ico');
+  assert.equal(imageFileName('Т', 'application/octet-stream', 'https://cdn/a/pic.jfif'), 't.jpg');
+  assert.equal(imageFileName('Т', '', 'https://cdn/a/pic.webp?v=1'), 't.webp');
+  assert.equal(imageFileName('Т', 'image/x-icon'), 't.ico');
 });
 
 test('поделиться отдаёт файл, а не адрес прокси', () => {
@@ -64,7 +66,8 @@ test('файл уходит с типом картинки, иначе Android �
   assert.ok(app.includes('function safeImageMime('), 'тип файла не нормализуется');
   assert.ok(share.includes('safeImageMime(type, name)'), 'File создаётся с сырым типом');
   assert.ok(share.includes("if (!/^image\\//i.test(file.type)) throw"), 'нет страховки от текстового листа');
-  assert.ok(app.includes('if (navigator.canShare?.({ files: [file] }) && navigator.share)'), 'лист вызывается не с файлами');
+  assert.ok(share.includes('navigator.share({ files: [file], title })'), 'лист вызывается не с файлами');
+  assert.ok(share.includes('if (canShare)'), 'нет проверки поддержки файлов');
 });
 
 test('картинка готовится заранее, при открытии просмотра', () => {
