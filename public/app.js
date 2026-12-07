@@ -2054,8 +2054,10 @@ function articleHtml(item) {
   // Заглушка вместо картинки целиком клиентская: цветной квадрат с первой буквой
   // названия ленты. Раньше сюда шёл /api/favicon — маленький прозрачный значок,
   // который в светлой теме почти не виден, а без интернета не грузится вовсе.
-  const placeholder = thumbsOn && item.feedId
-    ? `data:image/svg+xml,${encodeURIComponent(letterPlaceholder(item.feedId))}`
+  const thumbSeed = item.feedId || item.feedTitle || item.id || '';
+  const thumbTitle = feedById(item.feedId)?.title || item.feedTitle || '';
+  const placeholder = thumbsOn && thumbSeed
+    ? `data:image/svg+xml,${encodeURIComponent(letterSvg(thumbSeed, thumbTitle))}`
     : '';
   // Буква видна всегда, ничего с сервера для неё не нужно — работает и без сети.
   const showThumb = mode === 'compact-thumb' && Boolean(thumbSource || placeholder);
@@ -2066,7 +2068,7 @@ function articleHtml(item) {
   const thumb = showThumb
     ? `<img class="a-thumb${thumbSource ? '' : ' ph'}" src="${esc(thumbSource || placeholder)}" alt="" loading="lazy"
          referrerpolicy="no-referrer"
-        data-thumb="1" data-feed="${esc(item.feedId ?? '')}"${thumbSource ? ` data-fallback="${esc(placeholder)}"` : ''}${thumbBack}>`
+        data-thumb="1" data-feed="${esc(item.feedId ?? '')}" data-item="${esc(item.id ?? '')}"${thumbSource ? ` data-fallback="${esc(placeholder)}"` : ''}${thumbBack}>`
     : '';
   // Картинка показывается только в «Кратко»: от этого зависит отступ текста слева.
   const hasThumb = Boolean(thumb);
@@ -2646,7 +2648,10 @@ function renderList() {
     // повторная загрузка настоящего превью снова падала, и карточка оставалась
     // с невидимой битой картинкой — заглушка «появлялась и пропадала».
     if (!img.dataset.letterSrc) {
-      img.dataset.letterSrc = `data:image/svg+xml,${encodeURIComponent(letterPlaceholder(img.dataset.feed || ''))}`;
+      // Если заглушка пришла в разметке — используем её как есть; иначе рисуем
+      // по id статьи, чтобы буква была даже без feedId.
+      const seed = img.dataset.feed || img.dataset.item || img.closest('.article')?.dataset.item || '';
+      img.dataset.letterSrc = `data:image/svg+xml,${encodeURIComponent(letterPlaceholder(seed))}`;
     }
     if (img.getAttribute('src') !== img.dataset.letterSrc) img.src = img.dataset.letterSrc;
   }, true);
