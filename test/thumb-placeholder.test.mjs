@@ -11,8 +11,10 @@ const app = readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
 const css = readFileSync(path.join(ROOT, 'public/style.css'), 'utf8');
 
 test('заглушка-буква действительно используется в разметке превью', () => {
-  assert.ok(app.includes('const placeholder = thumbsOn && item.feedId'), 'нет клиентской заглушки');
-  assert.ok(app.includes('letterPlaceholder(item.feedId)'), 'буква не рисуется на клиенте');
+  assert.ok(app.includes('const placeholder = thumbsOn && thumbSeed'), 'нет клиентской заглушки');
+  // Заглушка строится и без feedId: по названию ленты или id статьи.
+  assert.ok(app.includes('item.feedId || item.feedTitle || item.id'), 'заглушка зависит от одного поля');
+  assert.ok(app.includes('letterSvg(thumbSeed, thumbTitle)'), 'буква не рисуется на клиенте');
   assert.ok(app.includes('Boolean(thumbSource || placeholder)'), 'превью не показывается без картинки');
   assert.ok(app.includes('src="${esc(thumbSource || placeholder)}"'), 'в src не подставляется заглушка');
 });

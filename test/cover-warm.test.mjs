@@ -24,7 +24,9 @@ test('картинки принимаются по первым байтам, а
 });
 
 test('заглушка-буква возвращается после повторных неудач', () => {
-  const handler = app.slice(app.indexOf("document.addEventListener('error'"), app.indexOf("document.addEventListener('error'") + 900);
+  const start = app.indexOf("document.addEventListener('error'");
+  // Окно до конца обработчика: он подрос (сначала запасная буква, потом её адрес).
+  const handler = app.slice(start, app.indexOf('requestCommentCounts();', start));
   assert.ok(handler.includes('letterSrc'), 'адрес заглушки не запоминается');
   assert.ok(handler.includes("img.getAttribute('src') !== img.dataset.letterSrc"), 'повторная ошибка оставляет пустую карточку');
 });

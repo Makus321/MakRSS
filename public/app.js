@@ -112,7 +112,7 @@ function askPrompt(title, text, initial = '') {
 }
 
 import { splitSrcset } from './srcset.js';
-import { esc, shortNumber, plural, safeHttpUrl, isNetworkError, letterSvg } from './format.js';
+import { esc, shortNumber, plural, safeHttpUrl, isNetworkError, letterSvg, imageFileName } from './format.js';
 import { mergeSettings } from './settings-merge.js';
 
 const PREF_KEY = 'rss.prefs';
@@ -5101,44 +5101,92 @@ function openLightbox(image) {
   const limit = Math.max(280, window.innerWidth - 24);
   const width = column ? Math.min(limit, Math.round(column.getBoundingClientRect().width)) : limit;
   if (frame) frame.style.width = width ? `${width}px` : '';
+  // Исходный адрес картинки: нужен, только если файл отдать не удалось —
+  // чтобы скопировать адрес сайта, а не наш /api/img?u=… .
+  let original = '';
+  try {
+    const parsed = new URL(src, location.href);
+    if (parsed.pathname === '/api/img' || parsed.pathname === '/api/media') {
+      original = parsed.searchParams.get('u') ?? '';
+    } else if (/^https?:$/i.test(parsed.protocol) && parsed.origin !== location.origin) {
+      original = parsed.href;
+    }
+  } catch { /* адрес не разобрался — останемся без исходного */ }
   state.lightboxShare = {
     src,
+    original,
     title: image.alt || image.title || document.querySelector('#view-title')?.textContent || 'Картинка',
   };
   box.hidden = false;
   document.body.classList.add('lightbox-open');
 }
 
+/** Сохраняет готовый файл картинки: запасной путь, когда лист «Поделиться» недоступен. */
+function saveImageBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.rel = 'noopener';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 /**
- * Отдаёт картинку из просмотра: сначала как файл (нативный лист «Поделиться»),
- * потом как ссылку, в крайнем случае копирует адрес в буфер.
+ * Отдаёт картинку из просмотра — именно файлом, а не ссылкой.
+ *
+ * Раньше на компьютерах без поддержки файлов в «Поделиться» уходил адрес
+ * /api/img?u=<длинный процентный адрес>: получатель видел невнятную строку,
+ * а не картинку. Теперь порядок такой: файл через нативный лист → сохранение
+ * файла → (если совсем ничего) копия исходного адреса картинки.
  */
 async function shareLightboxImage() {
   const data = state.lightboxShare;
   if (!data?.src) return;
   const title = String(data.title || 'Картинка').trim();
+  const button = $('#lightbox-share');
+  if (button) button.disabled = true;
   try {
-    if (navigator.canShare && navigator.share) {
-      const response = await fetch(data.src, { credentials: 'include' }).catch(() => null);
-      if (response?.ok) {
-        const blob = await response.blob();
-        const ext = (blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
-        const file = new File([blob], `image.${ext}`, { type: blob.type });
-        if (navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title });
-          return;
-        }
-      }
-    }
-    if (navigator.share) {
-      await navigator.share({ title, url: data.src });
+    // Картинка уже показана в просмотре: берём её адрес оттуда, он бывает
+    // и /api/img, и data:, и прямой.
+    const src = $('#lightbox-img')?.currentSrc || $('#lightbox-img')?.src || data.src;
+    const response = await fetch(src, { credentials: 'include' });
+    if (!response.ok) throw new Error(`картинка не получена (${response.status})`);
+    const blob = await response.blob();
+    if (!blob.size) throw new Error('пустой файл');
+    const name = imageFileName(data.title || title, blob.type);
+    const file = new File([blob], name, { type: blob.type || 'image/jpeg' });
+
+    if (navigator.canShare?.({ files: [file] }) && navigator.share) {
+      await navigator.share({ files: [file], title });
       return;
     }
-    await navigator.clipboard.writeText(data.src);
-    toast('Ссылка на картинку скопирована');
+    // На компьютере листа с файлами нет — сохраняем картинку файлом.
+    saveImageBlob(blob, name);
+    toast('Картинка сохранена');
   } catch (err) {
     if (err?.name === 'AbortError') return;          // пользователь закрыл лист
+    // Совсем край: отдаём исходный адрес картинки, а не наш прокси.
+    const absolute = /^https?:/i.test(data.original ?? '')
+      ? data.original
+      : (() => {
+        try {
+          const raw = new URL(data.src, location.origin).searchParams.get('u') ?? '';
+          return /^https?:/i.test(raw) ? raw : '';
+        } catch { return ''; }
+      })();
+    if (absolute) {
+      try {
+        await navigator.clipboard.writeText(absolute);
+        toast('Не удалось отдать файл — скопирован адрес картинки');
+        return;
+      } catch { /* буфер тоже недоступен */ }
+    }
     toast(`Не удалось поделиться: ${err.message ?? err}`, true);
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 

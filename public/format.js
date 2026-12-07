@@ -61,3 +61,23 @@ export function letterSvg(feedId, title) {
     <text x="32" y="43" font-family="system-ui, sans-serif" font-size="34" font-weight="600"
       fill="#ffffff" text-anchor="middle">${esc(letter)}</text></svg>`;
 }
+
+/**
+ * Имя файла картинки: понятное, с правильным расширением.
+ * Нужно и для «Поделиться», и для сохранения: раньше файл всегда назывался
+ * image.jpg, даже если это был PNG.
+ */
+export function imageFileName(title, type = '') {
+  const mime = String(type || '').split(';')[0].trim().toLowerCase();
+  const known = {
+    'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
+    'image/gif': 'gif', 'image/avif': 'avif', 'image/svg+xml': 'svg', 'image/bmp': 'bmp',
+  };
+  const ext = known[mime] || (mime.startsWith('image/') ? mime.slice(6).replace(/[^a-z0-9]/g, '') : '') || 'jpg';
+  const base = String(title ?? '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'image';
+  return `${base}.${ext}`;
+}
