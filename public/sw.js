@@ -8,7 +8,7 @@
 //  3) картинки и видео — тоже в кэш, чтобы прочитанное открывалось без сети;
 //  4) всё остальное (вход, админка, Fever, действия) — только через сеть.
 
-const CACHE = 'rss-shell-v578';   // 195: оболочка перезабирается — иначе старый app.js живёт в кэше
+const CACHE = 'rss-shell-v579';   // 195: оболочка перезабирается — иначе старый app.js живёт в кэше
 // Кэш данных убран: «прогрев» статей никто не запрашивал, а кэш с
 // авторизованными данными оставался на диске после выхода.
 const MEDIA_CACHE = 'rss-media-v151';
@@ -157,9 +157,19 @@ async function dropOldVersions(cache, url) {
 async function cacheFirst(request, cacheName, event) {
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
-  if (cached) return cached;
+  if (cached) {
+    // В кэше мог оказаться пустой ответ или не-картинка (старые версии клали
+    // всё подряд): такой «кадр» показывался пустым местом без заглушки.
+    const cachedType = String(cached.headers.get('content-type') ?? '');
+    const cachedLength = Number(cached.headers.get('content-length') ?? -1);
+    if (cachedType.startsWith('image/') && cachedLength !== 0) return cached;
+    await cache.delete(request).catch(() => {});
+  }
   const fresh = await fetch(request);
-  if (fresh && fresh.ok) {
+  const type = String(fresh?.headers.get('content-type') ?? '');
+  const length = Number(fresh?.headers.get('content-length') ?? -1);
+  const usable = Boolean(fresh?.ok) && type.startsWith('image/') && length !== 0;
+  if (usable) {
     // Копию сохраняем под тем же событием: без waitUntil воркер могли выгрузить
     // до записи, и картинка не попадала в кэш.
     const task = cache.put(request, fresh.clone()).then(() => trimMedia(cache)).catch(() => {});

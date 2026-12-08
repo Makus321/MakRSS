@@ -2301,7 +2301,8 @@ function fallbackThumbs(root) {
       img.src = fallback;
       scheduleThumbRetry(img);
     };
-    if (img.complete && img.naturalWidth === 0) swap();
+    // naturalWidth < 8 — это и «не загрузилось», и пустой ответ из кэша.
+    if (img.complete && img.naturalWidth < 8) swap();
     else img.addEventListener('error', swap, { once: true });
   }
 }
@@ -2631,6 +2632,16 @@ function renderList() {
   document.addEventListener('load', (event) => {
     const img = event.target;
     if (!(img instanceof HTMLImageElement) || !img.hasAttribute('data-thumb')) return;
+    // Пустой кадр (кэш отдал нулевой ответ) тоже вызывает load, но пикселей нет:
+    // снимать из-за него заглушку нельзя, иначе карточка остаётся пустой.
+    if (img.naturalWidth < 8 || img.naturalHeight < 8) {
+      const seed = img.dataset.feed || img.dataset.item || img.closest('.article')?.dataset.item || '';
+      if (!img.dataset.letterSrc) {
+        img.dataset.letterSrc = `data:image/svg+xml,${encodeURIComponent(letterPlaceholder(seed))}`;
+      }
+      if (img.getAttribute('src') !== img.dataset.letterSrc) img.src = img.dataset.letterSrc;
+      return;
+    }
     // Кадр пришёл — заглушка-буква больше не нужна: иначе просвечивала бы
     // сквозь прозрачные места PNG.
     img.style.backgroundImage = '';
