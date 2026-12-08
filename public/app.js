@@ -2632,20 +2632,29 @@ function renderList() {
   document.addEventListener('load', (event) => {
     const img = event.target;
     if (!(img instanceof HTMLImageElement) || !img.hasAttribute('data-thumb')) return;
-    // Пустой кадр (кэш отдал нулевой ответ) тоже вызывает load, но пикселей нет:
-    // снимать из-за него заглушку нельзя, иначе карточка остаётся пустой.
+    // Пустой кадр (кэш отдал нулевой ответ) — заменяем его заглушкой: иначе
+    // карточка остаётся пустой, хотя элемент загрузки «успешен».
     if (img.naturalWidth < 8 || img.naturalHeight < 8) {
-      const seed = img.dataset.feed || img.dataset.item || img.closest('.article')?.dataset.item || '';
-      if (!img.dataset.letterSrc) {
-        img.dataset.letterSrc = `data:image/svg+xml,${encodeURIComponent(letterPlaceholder(seed))}`;
-      }
-      if (img.getAttribute('src') !== img.dataset.letterSrc) img.src = img.dataset.letterSrc;
+      useLetterThumb(img);
       return;
     }
-    // Кадр пришёл — заглушка-буква больше не нужна: иначе просвечивала бы
-    // сквозь прозрачные места PNG.
-    img.style.backgroundImage = '';
+    // Фон-заглушку НЕ снимаем: если кадр прозрачный или позже пропадёт,
+    // буква останется видимой. Непрозрачная картинка её просто закрывает.
   }, true);
+  // Страховка на случай, когда ни load, ни error не пришли вовсе (завис запрос).
+  setTimeout(() => {
+    for (const img of document.querySelectorAll('#list .a-thumb[data-thumb]')) {
+      if (img.complete && (img.naturalWidth < 8 || img.naturalHeight < 8)) useLetterThumb(img);
+    }
+  }, 5000);
+  /** Ставит букву-заглушку в превью: и при ошибке, и вместо пустого кадра. */
+  function useLetterThumb(img) {
+    const seed = img.dataset.feed || img.dataset.item || img.closest('.article')?.dataset.item || '';
+    if (!img.dataset.letterSrc) {
+      img.dataset.letterSrc = `data:image/svg+xml,${encodeURIComponent(letterPlaceholder(seed))}`;
+    }
+    if (img.getAttribute('src') !== img.dataset.letterSrc) img.src = img.dataset.letterSrc;
+  }
   document.addEventListener('error', (event) => {
     const img = event.target;
     if (!(img instanceof HTMLImageElement) || !img.hasAttribute('data-thumb')) return;
@@ -2658,13 +2667,7 @@ function renderList() {
     // Буква-заглушка должна возвращаться после каждой неудачной попытки:
     // повторная загрузка настоящего превью снова падала, и карточка оставалась
     // с невидимой битой картинкой — заглушка «появлялась и пропадала».
-    if (!img.dataset.letterSrc) {
-      // Если заглушка пришла в разметке — используем её как есть; иначе рисуем
-      // по id статьи, чтобы буква была даже без feedId.
-      const seed = img.dataset.feed || img.dataset.item || img.closest('.article')?.dataset.item || '';
-      img.dataset.letterSrc = `data:image/svg+xml,${encodeURIComponent(letterPlaceholder(seed))}`;
-    }
-    if (img.getAttribute('src') !== img.dataset.letterSrc) img.src = img.dataset.letterSrc;
+    useLetterThumb(img);
   }, true);
   requestCommentCounts();
   fillViewport();          // если карточек меньше экрана — догружаем сразу

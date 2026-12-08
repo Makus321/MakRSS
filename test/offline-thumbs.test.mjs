@@ -10,12 +10,19 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const app = readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
 const sw = readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
 
-test('пустой кадр не снимает заглушку', () => {
+test('пустой кадр заменяется заглушкой, а фон не снимается', () => {
   const handler = app.slice(app.indexOf("document.addEventListener('load'"), app.indexOf("document.addEventListener('error'"));
   assert.ok(handler.includes('img.naturalWidth < 8'), 'нулевой кадр не распознаётся');
-  assert.ok(handler.includes('img.dataset.letterSrc'), 'заглушка не возвращается');
-  assert.ok(handler.indexOf('img.naturalWidth < 8') < handler.indexOf("img.style.backgroundImage = ''"),
-    'фон снимается раньше проверки размера');
+  assert.ok(handler.includes('useLetterThumb(img)'), 'заглушка не подставляется');
+  // Фон-заглушка теперь не снимается никогда: прозрачная картинка оставляла
+  // карточку пустой.
+  assert.ok(!handler.includes("img.style.backgroundImage = ''"), 'фон всё ещё снимается');
+});
+
+test('есть страховка, если ни load, ни error не пришли', () => {
+  const timer = app.slice(app.indexOf('Страховка на случай'), app.indexOf('Страховка на случай') + 500);
+  assert.ok(timer.includes('setTimeout'), 'нет проверки по таймеру');
+  assert.ok(timer.includes('useLetterThumb(img)'), 'таймер не ставит заглушку');
 });
 
 test('битым считается и «загрузившийся» пустой кадр', () => {

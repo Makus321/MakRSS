@@ -27,8 +27,8 @@ test('заглушка-буква возвращается после повто
   const start = app.indexOf("document.addEventListener('error'");
   // Окно до конца обработчика: он подрос (сначала запасная буква, потом её адрес).
   const handler = app.slice(start, app.indexOf('requestCommentCounts();', start));
-  assert.ok(handler.includes('letterSrc'), 'адрес заглушки не запоминается');
-  assert.ok(handler.includes("img.getAttribute('src') !== img.dataset.letterSrc"), 'повторная ошибка оставляет пустую карточку');
+  assert.ok(handler.includes('useLetterThumb'), 'нет общего помощника заглушки');
+  assert.ok(app.includes("img.getAttribute('src') !== img.dataset.letterSrc"), 'повторная ошибка оставляет пустую карточку');
 });
 
 test('прогрев обложек не берёт Telegram и аватары', () => {
