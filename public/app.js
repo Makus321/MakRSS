@@ -1461,16 +1461,21 @@ function bodyHtml(item) {
  * удалённые комментарии, и «+3» висело, хотя новых не было ни одного.
  */
 function commentDelta(item) {
-  const loaded = state.comments.get(item.id);
-  if (loaded?.ok) {
-    const fresh = (loaded.newIds ?? []).length;
-    return fresh > 0 ? ` <b class="comment-delta">+${fresh}</b>` : '';
-  }
+  // Стабильное число: сколько комментариев на сайте минус сколько отмечено.
+  // Раньше «+N» считался только по ещё не отмеченным из загруженной страницы,
+  // и как только прокрутка отмечала их, «+N» исчезал — хотя на сайте оставались
+  // непрочитанные. Теперь цифра держится, пока они не прочитаны.
   const total = Number(item.commentsCount);
   const seen = Number(item.commentsSeenCount);
-  if (!Number.isFinite(total) || !Number.isFinite(seen) || seen <= 0) return '';
-  const diff = total - seen;
-  return diff > 0 ? ` <b class="comment-delta">+${diff}</b>` : '';
+  if (Number.isFinite(total) && Number.isFinite(seen) && seen > 0) {
+    const diff = total - seen;
+    return diff > 0 ? ` <b class="comment-delta">+${diff}</b>` : '';
+  }
+  // Отметок ещё нет (статью ни разу не открывали) — показываем, сколько новых
+  // среди уже загруженных, чтобы «+N» был виден при раскрытии.
+  const loaded = state.comments.get(item.id);
+  const fresh = (loaded?.ok ? (loaded.newIds ?? []).length : 0);
+  return fresh > 0 ? ` <b class="comment-delta">+${fresh}</b>` : '';
 }
 /**
  * Обновляет значок «💬 N (+M)» на карточке, не пересобирая список.
@@ -1638,6 +1643,21 @@ async function loadComments(id, force = false, options = {}) {
         }
       }
     }
+    // Базовая отметка при первом заходе: запоминаем, что показали. Без неё
+    // «+N» у счётчика не появлялся никогда — сравнивать было не с чем.
+    const seenState = state.comments.get(id);
+    if (pageNow === 1 && seenState?.ok && !(Number(seenState.seenCount) > 0)) {
+      const shownIds = [];
+      const walkShown = (nodes) => {
+        for (const node of nodes ?? []) {
+          const num = Number(node.id);
+          if (Number.isFinite(num) && num > 0) shownIds.push(num);
+          walkShown(node.children);
+        }
+      };
+      walkShown(seenState.threads ?? []);
+      if (shownIds.length) markCommentsSeen(id, shownIds, { silent: true });
+    }
     // На сайте комментариев больше, чем на первой странице: новые могли оказаться
     // на следующих, поэтому догружаем сами (не больше двух страниц за раз).
     const shown = Number(state.comments.get(id)?.count ?? 0);
@@ -1798,7 +1818,9 @@ async function markCommentsSeen(id, ids, options = {}) {
     const payload = await api('/api/comments/seen', {
       id,
       ids: [...marked].map(Number),
-      count: Number(loaded?.count) || undefined,
+      // Именно число на сайте: от него считается «просмотрено», иначе
+      // недогруженная страница давала ложный «+5».
+      count: Number(item?.commentsCount) || Number(loaded?.count) || undefined,
     });
     if (Number.isFinite(payload?.revision)) state.revision = payload.revision;
   } catch { /* отметка не критична, повторим при следующем открытии */ }

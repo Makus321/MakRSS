@@ -13,16 +13,18 @@ const fn = (() => {
   return app.slice(start, app.indexOf('\n}', start));
 })();
 
-test('у загруженных комментариев «+N» считается по newIds', () => {
-  assert.ok(fn.includes('state.comments.get(item.id)'), 'не учитывается загруженный список');
-  assert.ok(fn.includes('(loaded.newIds ?? []).length'), 'число новых берётся не из newIds');
-  assert.ok(fn.indexOf('loaded.newIds') < fn.indexOf('commentsSeenCount'),
-    'сначала должна идти проверка реальных новых');
+test('«+N» держится на разнице «на сайте минус отмечено»', () => {
+  assert.ok(fn.includes('total - seen'), 'пропала оценка по разнице счётчиков');
+  assert.ok(fn.includes('seen > 0'), 'нет защиты от нулевой отметки');
+  // Стабильная разница должна проверяться раньше временного списка новых:
+  // прокрутка отмечает их, и «+N» исчезал, хотя непрочитанные оставались.
+  assert.ok(fn.indexOf('total - seen') < fn.indexOf('loaded.newIds'),
+    'снова сначала берётся временный список новых');
 });
 
-test('без загруженных комментариев остаётся оценка по счётчикам', () => {
-  assert.ok(fn.includes('total - seen'), 'пропала оценка по разнице счётчиков');
-  assert.ok(fn.includes('seen <= 0'), 'нет защиты от нулевой отметки');
+test('без отметок показываем число новых среди загруженных', () => {
+  assert.ok(fn.includes('state.comments.get(item.id)'), 'не учитывается загруженный список');
+  assert.ok(fn.includes('(loaded.newIds ?? []).length'), 'число новых берётся не из newIds');
 });
 
 test('счётчик выравнивается, когда новых нет и догрузки не осталось', () => {
