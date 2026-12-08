@@ -34,3 +34,18 @@ test('счётчик выравнивается, когда новых нет и
   assert.ok(block.includes('refreshCommentChip(id)'), 'значок не обновляется после выравнивания');
   assert.ok(!block.includes('seenMax >= shownMax'), 'осталась зависимость от отметки по id');
 });
+
+test('pageNow используется только после объявления (иначе TDZ ломает раскрытие)', () => {
+  const declare = app.indexOf('const pageNow = Number(options.page)');
+  assert.ok(declare > 0, 'не найдено объявление pageNow');
+  const uses = [...app.matchAll(/pageNow/g)].map((m) => m.index);
+  const beforeDeclare = uses.filter((at) => at < declare);
+  assert.equal(beforeDeclare.length, 0,
+    'pageNow используется до объявления: ' + beforeDeclare.map((at) => app.slice(at - 60, at + 20).replace(/\s+/g, ' ')).join(' | '));
+});
+
+test('базовая отметка ставится после объявления pageNow', () => {
+  const base = app.indexOf('Базовая отметка при первом заходе');
+  const declare = app.indexOf('const pageNow = Number(options.page)');
+  assert.ok(base > declare, 'блок базовой отметки стоит до объявления pageNow');
+});

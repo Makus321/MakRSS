@@ -1643,6 +1643,11 @@ async function loadComments(id, force = false, options = {}) {
         }
       }
     }
+    // На сайте комментариев больше, чем на первой странице: новые могли оказаться
+    // на следующих, поэтому догружаем сами (не больше двух страниц за раз).
+    const shown = Number(state.comments.get(id)?.count ?? 0);
+    const total = Number(state.comments.get(id)?.total ?? payload.total ?? 0);
+    const pageNow = Number(options.page) || 1;
     // Базовая отметка при первом заходе: запоминаем, что показали. Без неё
     // «+N» у счётчика не появлялся никогда — сравнивать было не с чем.
     const seenState = state.comments.get(id);
@@ -1658,11 +1663,6 @@ async function loadComments(id, force = false, options = {}) {
       walkShown(seenState.threads ?? []);
       if (shownIds.length) markCommentsSeen(id, shownIds, { silent: true });
     }
-    // На сайте комментариев больше, чем на первой странице: новые могли оказаться
-    // на следующих, поэтому догружаем сами (не больше двух страниц за раз).
-    const shown = Number(state.comments.get(id)?.count ?? 0);
-    const total = Number(state.comments.get(id)?.total ?? payload.total ?? 0);
-    const pageNow = Number(options.page) || 1;
     if (pageNow < 3 && total > shown && state.comments.get(id)?.hasMore) {
       autoMoreComments.add(id);
       await loadComments(id, false, { page: pageNow + 1 });
