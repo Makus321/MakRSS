@@ -1,0 +1,13 @@
+# Сторож читалки: поднимает службу, если она осталась в failed.
+#
+# 08.12.2026 служба упала на недописанном gzip и после пяти перезапусков
+# упёрлась в StartLimitBurst — systemd больше её не поднимал, и читалка лежала
+# полтора часа. Ограничение перезапусков оставляем (оно защищает от бесконечного
+# цикла), но раз в пять минут проверяем состояние и поднимаем службу заново.
+[Unit]
+Description=Watchdog for RSS reader (restart if failed)
+After=rss-reader.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'systemctl is-active --quiet rss-reader || { systemctl reset-failed rss-reader; systemctl start rss-reader; }'

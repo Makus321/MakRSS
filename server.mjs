@@ -917,6 +917,31 @@ server.listen(PORT, HOST, async () => {
 
 let shuttingDown = false;
 
+/**
+ * Последний рубеж: необработанная ошибка не должна оставлять службу «в тишине».
+ *
+ * 08.12.2026 недописанный gzip вызвал «Unhandled 'error' event» на потоке
+ * Gunzip: процесс умирал, пять перезапусков подряд упирались в StartLimitBurst,
+ * и читалка лежала полтора часа. Теперь такую ошибку видно в журнале одной
+ * строкой, а состояние успевает сохраниться перед выходом.
+ */
+const onFatal = (kind) => async (err) => {
+  const message = err?.stack ?? err?.message ?? String(err ?? 'неизвестная ошибка');
+  log(`\u0430\u0432\u0430\u0440\u0438\u0439\u043d\u044b\u0439 \u0441\u0431\u043e\u0439 (${kind}), \u043e\u0441\u0442\u0430\u043d\u0430\u0432\u043b\u0438\u0432\u0430\u044e\u0441\u044c: ${message}`);
+  if (shuttingDown) return;
+  shuttingDown = true;
+  const guard = setTimeout(() => process.exit(1), 5000);
+  guard.unref?.();
+  try {
+    await flushAllStores();
+    await flushTraffic();
+  } catch { /* сохранить не удалось — всё равно выходим */ }
+  clearTimeout(guard);
+  process.exit(1);
+};
+process.on('uncaughtException', onFatal('uncaughtException'));
+process.on('unhandledRejection', onFatal('unhandledRejection'));
+
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
     // Повторный сигнал раньше запускал остановку параллельно.

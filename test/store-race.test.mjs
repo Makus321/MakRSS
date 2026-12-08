@@ -1,7 +1,7 @@
 // Волна 2: гонки Store (P1.6, P1.7, P1.8).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Store } from '../lib/store.mjs';
@@ -55,15 +55,26 @@ test('P1.7: pruneContent не затирает параллельно добав
   }
 });
 
-test('P1.8: битый файл тел не перезаписывается одной статьёй', async () => {
+test('P1.8: битый файл тел откладывается, а не затирается и не блокирует ленту', async () => {
+  // Раньше битый JSON бросал ошибку навсегда: статьи этой ленты не открывались,
+  // и тексты нельзя было скачать заново. Теперь файл уводится в сторону
+  // (.broken-<время>), а лента начинается с чистого набора тел.
   const { dir, store } = await makeStore();
   try {
     await mkdir(path.join(dir, 'content'), { recursive: true });
     const broken = '{ это не json';
     await writeFile(contentFile(dir, 'feed-b'), broken, 'utf8');
-    await assert.rejects(() => store.setBody('feed-b', 'item-1', { content: 'текст' }), /не читаются/);
-    const onDisk = await readFile(contentFile(dir, 'feed-b'), 'utf8');
-    assert.equal(onDisk, broken, 'битый файл должен остаться как был');
+    await store.setBody('feed-b', 'item-1', { content: 'текст' });
+    await store.flushFeed('feed-b');
+
+    const entries = await readdir(path.join(dir, 'content'));
+    const quarantined = entries.find((name) => name.startsWith('feed-b.json.broken-'));
+    assert.ok(quarantined, 'битый файл не сохранён для разбора: ' + entries.join(', '));
+    const savedBroken = await readFile(path.join(dir, 'content', quarantined), 'utf8');
+    assert.equal(savedBroken, broken, 'содержимое битого файла потерялось');
+
+    const fresh = JSON.parse(await readFile(contentFile(dir, 'feed-b'), 'utf8'));
+    assert.equal(fresh['item-1'].content, 'текст', 'новое тело не записалось');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

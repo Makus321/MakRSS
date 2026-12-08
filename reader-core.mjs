@@ -374,7 +374,16 @@ async function readLimited(response, limit, what = 'ответ') {
   let total = 0;
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } catch (readErr) {
+        // Оборванный ответ (например, недописанный gzip) раньше приходил
+        // пустым TypeError — по такому сообщению в журнале ничего не понять.
+        const reason = readErr?.message || readErr?.name || 'обрыв соединения';
+        throw new Error(`${what}: ответ оборвался (${reason})`);
+      }
+      const { done, value } = chunk;
       if (done) break;
       total += value.length;
       if (total > limit) {

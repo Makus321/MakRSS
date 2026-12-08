@@ -193,7 +193,13 @@ write_unit() {
       -e "s|__NODE__|$(sed_repl "$NODE_BIN")|g" \
       "$SRC_DIR/deploy/rss-reader.service" > "$UNIT_FILE"
   chmod 644 "$UNIT_FILE"
+  # Сторож: поднимает службу, если она осталась в failed после серии падений.
+  if [[ -f "$SRC_DIR/deploy/rss-reader-watchdog.service" ]]; then
+    install -m 644 "$SRC_DIR/deploy/rss-reader-watchdog.service" /etc/systemd/system/rss-reader-watchdog.service
+    install -m 644 "$SRC_DIR/deploy/rss-reader-watchdog.timer" /etc/systemd/system/rss-reader-watchdog.timer
+  fi
   systemctl daemon-reload
+  systemctl enable --now rss-reader-watchdog.timer >/dev/null 2>&1 || true
 }
 
 write_tls_hook() {
