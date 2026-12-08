@@ -1518,9 +1518,12 @@ function commentsHtml(item) {
   }
   // Новые комментарии: сервер уже сравнил их с вашей отметкой «дочитано до id N».
   const newSet = new Set((loaded.newIds ?? []).map(String));
+  // Первый заход (отметок ещё нет) не подсвечиваем «всё новое» — иначе человек
+  // видит стену красных меток. Отметки при этом ставятся: их делает прокрутка.
+  const hasMarks = Number(loaded.seenCount) > 0;
   const render = (nodes) => nodes.map((node) => {
     // Удержанные подсветки продолжают светиться и после перерисовки списка.
-    const isNew = newSet.has(String(node.id))
+    const isNew = (hasMarks && newSet.has(String(node.id)))
       || commentHighlightHold.has(commentHoldKey(item.id, String(node.id)));
     return `
     <!-- Отступ у всех веток одинаковый: раньше он рос с глубиной, и на
@@ -1538,7 +1541,7 @@ function commentsHtml(item) {
     </div>`;
   }).join('');
   const total = Number.isFinite(loaded.total) ? loaded.total : loaded.count;
-  const newCount = newSet.size;
+  const newCount = hasMarks ? newSet.size : 0;
   const maxShownId = (() => {
     let max = 0;
     const walk = (nodes) => {

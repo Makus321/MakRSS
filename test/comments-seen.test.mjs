@@ -100,3 +100,31 @@ test('клиент отмечает только видимые коммента
   assert.ok(!app.includes('visibleMax'), 'осталась логика «одного максимума»');
   assert.match(app, /api\('\/api\/comments\/seen', \{[\s\S]{0,80}ids:/, 'запрос идёт без списка id');
 });
+
+
+test('пустая отметка не делает список новых пустым', () => {
+  const core = readFileSync(new URL('../reader-core.mjs', import.meta.url), 'utf8');
+  const api = core.slice(core.indexOf("if (route === 'GET /api/comments')"), core.indexOf("if (route === 'POST /api/comments/seen')"));
+  // Раньше здесь стояло «если отметок нет — новых нет», и отметить было нечего:
+  // отметка не сохранялась ни разу.
+  assert.ok(!/hasSeen \? collectNewIds/.test(api), 'список новых снова зависит от наличия отметки');
+  assert.ok(api.includes('newIds: collectNewIds('), 'новые не отдаются');
+});
+
+test('первый заход не подсвечивает всё, но отметки ставятся', () => {
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.ok(app.includes('const hasMarks = Number(loaded.seenCount) > 0;'), 'нет флага «отметки уже есть»');
+  assert.ok(app.includes('const isNew = (hasMarks && newSet.has('), 'подсветка не учитывает первый заход');
+  // Прокрутка отмечает всё, что попало на экран и ещё не отмечено.
+  const tracker = app.slice(app.indexOf('function trackCommentsProgress'), app.indexOf("document.getElementById('list')?.addEventListener('scroll'"));
+  assert.ok(tracker.includes('markCommentsSeen(id, fresh, { silent: true })'), 'прокрутка не сохраняет отметку');
+});
+
+
+test('отметки переживают ротацию витрины «Читают сейчас»', () => {
+  const habr = readFileSync(new URL('../lib/habr-now.mjs', import.meta.url), 'utf8');
+  const list = habr.slice(habr.indexOf('export const HABR_NOW_KEEP_META'), habr.indexOf('];', habr.indexOf('export const HABR_NOW_KEEP_META')));
+  assert.ok(list.includes("'commentsSeenIds'"), 'набор прочитанных не сохраняется при ротации');
+  assert.ok(list.includes("'commentsSeenMaxId'"), 'старая отметка не сохраняется');
+  assert.ok(list.includes("'commentsSeenCount'"), 'счётчик просмотренных не сохраняется');
+});

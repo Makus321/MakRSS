@@ -3409,12 +3409,14 @@ async function api(req, res, url) {
     const seenIds = Array.isArray(found.item.commentsSeenIds) ? found.item.commentsSeenIds : [];
     const legacyMax = Number(found.item.commentsSeenMaxId) || 0;
     const seenMax = seenIds.length ? Math.max(...seenIds.map(Number)) : legacyMax;
-    const hasSeen = seenIds.length > 0 || legacyMax > 0;
     const withNew = (payload) => ({
       ...payload,
       seenMax,
       seenCount: seenIds.length,
-      newIds: hasSeen ? collectNewIds(payload.threads, seenIds, legacyMax) : [],
+      // Список отдаём всегда: по нему клиент и подсвечивает новые, и отмечает
+      // прочитанное. Пока он был пуст при пустой отметке, отметить было нечего.
+      // «Не подсвечивать всё при первом заходе» решает клиент (по seenCount).
+      newIds: collectNewIds(payload.threads, seenIds, legacyMax),
     });
     const body = (await store.body(found.feed.id, found.item.id)) ?? {};
     const page = Math.max(1, Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1);
