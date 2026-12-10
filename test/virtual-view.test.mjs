@@ -32,15 +32,13 @@ test('список на экране запоминается при отрис�
   assert.ok(app.includes('state.shownIds = new Set(items.map((item) => item.id));'), 'показанные id не запоминаются');
 });
 
-test('витрина не показывает прошлый состав, пока идёт обновление', () => {
-  // Окно — от объявления пустого состояния до сборки карточек.
-  const render = between('const emptyEl = $(', 'const items = all.slice(0, state.limit);');
-  assert.ok(render.includes('state.virtualLoading'), 'нет состояния «загружаю витрину»');
-  assert.ok(render.includes('Загружаю витрину'), 'нет текста заглушки');
-  // Заглушка должна появляться раньше, чем список карточек.
-  assert.ok(render.includes('state.virtualLoading'), 'заглушка не в начале отрисовки');
+test('снимок пересобирается, если состав ленты сменился целиком', () => {
+  const block = app.slice(app.indexOf('const all = itemsOfView();'), app.indexOf('state.listFrozen = true;'));
+  assert.ok(block.includes('const snapshotLost'), 'нет проверки «состав сменился»');
+  assert.ok(block.includes('snapshotEmpty || snapshotLost'), 'пересборка не учитывает смену состава');
+  // Иначе витрина после ротации оставалась пустой до переключения раздела.
+  assert.ok(block.includes('freshIds.has(id)'), 'старые id не сверяются с данными');
 });
-
 test('переключение раздела гасит ответы прошлой ленты', () => {
   const block = between('function switchView(view) {', 'state.view = view;');
   assert.ok(block.includes('loadSeq += 1;'), 'счётчик загрузок не сбрасывается');

@@ -551,6 +551,7 @@ const rememberData = (data) => {
   }
   applyPendingReads(data.items);
   state.data = data;
+
   state.revision = data?.revision ?? state.revision;
   // Версия состава статей: по ней отличаем «изменились только отметки» от
   // «появились новые статьи» — во втором случае нужен полный список.
@@ -912,8 +913,14 @@ function visibleItems() {
   // поэтому проверяем null раньше флага «заморожено», иначе падало на .ids.
   // Пустой снимок пересобираем всегда: он мог быть построен до прихода данных
   // (тогда в нём ноль статей), и «замороженный» список оставался пустым навсегда.
+  const all = itemsOfView();
+  const freshIds = new Set(all.map((item) => item.id));
   const snapshotEmpty = !state.snapshot || !state.snapshot.ids || state.snapshot.ids.size === 0;
-  if (snapshotEmpty || (!state.listFrozen && state.snapshot.key !== key)) {
+  // Ни одного id из снимка в данных не осталось — значит состав сменился целиком
+  // (витрина «Читают сейчас» обновляется на сервере раз в 15 минут). Замороженный
+  // снимок в этом случае показывал пустой список, пока не переключишь раздел.
+  const snapshotLost = !snapshotEmpty && ![...state.snapshot.ids].some((id) => freshIds.has(id));
+  if (snapshotEmpty || snapshotLost || (!state.listFrozen && state.snapshot.key !== key)) {
     state.snapshot = {
       key,
       // Снимок — это то, что видно сейчас: в режиме «только непрочитанные»
@@ -922,13 +929,10 @@ function visibleItems() {
       // показанные статьи не выкидываем: иначе после отметки «прочитано» лента
       // прыгала к следующей, а всё прочитанное исчезало безвозвратно.
       ids: (() => {
-        const fresh = itemsOfView().filter((item) => !onlyUnread || !item.read).map((item) => item.id);
+        const fresh = all.filter((item) => !onlyUnread || !item.read).map((item) => item.id);
         const ids = new Set(fresh);
         const previous = state.snapshot?.ids;
-        if (previous) {
-          const stillHere = new Set(itemsOfView().map((item) => item.id));
-          for (const id of previous) if (stillHere.has(id)) ids.add(id);
-        }
+        if (previous) for (const id of previous) if (freshIds.has(id)) ids.add(id);
         return ids;
       })(),
     };
@@ -937,7 +941,7 @@ function visibleItems() {
   // вставляются, иначе отметки «прочитано» уезжали на соседнюю статью.
   state.listFrozen = true;
   const snapshot = state.snapshot.ids;
-  const items = itemsOfView().filter((item) => snapshot.has(item.id) || keepReadVisible.has(item.id));
+  const items = all.filter((item) => snapshot.has(item.id) || keepReadVisible.has(item.id));
   // Если данные с сервера пришли без только что прочитанной статьи — берём копию.
   for (const [id, copy] of keepReadItems) {
     if (!items.some((item) => item.id === id)) items.push(copy);
@@ -1951,22 +1955,14 @@ function switchView(view) {
   // «Читают сейчас» — живой блок: при открытии сразу спрашиваем Хабр.
   // Иначе до десяти минут показывали бы вчерашний состав, а статьи,
   // ушедшие из блока на сайте, оставались бы в ленте.
-  const virtualNow = state.view.type === 'feed' && Boolean(feedById(state.view.id)?.virtual);
-  // Пока витрина обновляется, список не рисуем: иначе на секунду появлялся
-  // прошлый состав, а следом подмешивались «ушедшие» статьи.
-  state.virtualLoading = virtualNow;
-  if (virtualNow) {
+  if (state.view.type === 'feed' && feedById(state.view.id)?.virtual) {
     api('/api/habr-now/refresh', {}).then(() => {
       // Пока запрос шёл, человек мог уйти в другой раздел: чужой ответ не применяем.
       if (mySeq !== viewSeq) return;
       // Список открыли — метку «(+N)» больше не держим: новое уже на экране.
       if (state.data.addedByFeed) delete state.data.addedByFeed[state.view.id];
       return loadData({ poll: false });
-    }).catch(() => {}).finally(() => {
-      if (mySeq !== viewSeq) return;
-      state.virtualLoading = false;
-      render();
-    });
+    }).catch(() => {});
   }
   state.viewOffset = 0;
   state.viewTotal = 0;
@@ -2638,14 +2634,6 @@ function renderList() {
     listEl.innerHTML = '';
     emptyEl.hidden = false;
     emptyEl.innerHTML = 'Подписок пока нет.<br>Нажмите «＋ подписка» слева — адрес проверится, и можно выбрать нужные ленты.';
-    return;
-  }
-  if (state.virtualLoading) {
-    // Витрина обновляется на сервере: старый состав показывать не нужно — через
-    // секунду он всё равно заменится, и человек видел «неправильные» статьи.
-    listEl.innerHTML = '';
-    emptyEl.hidden = false;
-    emptyEl.textContent = 'Загружаю витрину…';
     return;
   }
   if (!all.length) {
