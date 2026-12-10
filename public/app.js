@@ -526,11 +526,28 @@ const rememberData = (data) => {
   const virtualView = virtualFeedView();
   if (virtualView && Array.isArray(data.items)) {
     const freshIds = new Set(data.items.filter((item) => item.feedId === state.view.id).map((item) => item.id));
-    for (const item of state.data.items ?? []) {
-      if (item.feedId !== state.view.id || freshIds.has(item.id)) continue;
-      heldItems.set(item.id, item);
+    // Сравниваем со списком, который человек реально видел (state.shownIds), а не
+    // со старым снимком данных. Раньше сюда попадали статьи из прошлого ответа,
+    // которых на экране не было: в витрине набиралось 10 свежих + до 10
+    // «удержанных», и они не открывались — сервер их уже удалил.
+    const onScreen = state.shownIds instanceof Set ? [...state.shownIds] : [];
+    const room = Math.max(0, onScreen.length - freshIds.size);
+    const candidates = [];
+    if (room > 0) {
+      for (const id of onScreen) {
+        if (freshIds.has(id)) continue;
+        const item = (state.data.items ?? []).find((i) => i.id === id) ?? heldItems.get(id);
+        if (!item || item.feedId !== state.view.id) continue;
+        candidates.push(item);
+      }
+      candidates.sort((a, b) => (Date.parse(b.date ?? 0) || 0) - (Date.parse(a.date ?? 0) || 0));
+      for (const item of candidates.slice(0, room)) heldItems.set(item.id, item);
     }
-    for (const id of [...heldItems.keys()]) if (freshIds.has(id)) heldItems.delete(id);
+    for (const id of [...heldItems.keys()]) {
+      if (freshIds.has(id) || !onScreen.includes(id)) heldItems.delete(id);
+    }
+    // Больше, чем было на экране, не удерживаем ни при каких условиях.
+    while (heldItems.size > room) heldItems.delete(heldItems.keys().next().value);
   }
   applyPendingReads(data.items);
   state.data = data;
@@ -1908,6 +1925,9 @@ async function requestCommentCounts() {
 function switchView(view) {
   viewSeq += 1;
   const mySeq = viewSeq;
+  // Ответ, запрошенный до переключения, не должен лечь в новый раздел.
+  loadSeq += 1;
+  state.shownIds = new Set();
   state.view = view;
   // Раздел «Непрочитанные» включает фильтр, «Все статьи» и «Избранное» — выключают;
   // в ленте и папке галочка остаётся такой, какой её поставил пользователь.
@@ -1931,14 +1951,22 @@ function switchView(view) {
   // «Читают сейчас» — живой блок: при открытии сразу спрашиваем Хабр.
   // Иначе до десяти минут показывали бы вчерашний состав, а статьи,
   // ушедшие из блока на сайте, оставались бы в ленте.
-  if (state.view.type === 'feed' && feedById(state.view.id)?.virtual) {
+  const virtualNow = state.view.type === 'feed' && Boolean(feedById(state.view.id)?.virtual);
+  // Пока витрина обновляется, список не рисуем: иначе на секунду появлялся
+  // прошлый состав, а следом подмешивались «ушедшие» статьи.
+  state.virtualLoading = virtualNow;
+  if (virtualNow) {
     api('/api/habr-now/refresh', {}).then(() => {
       // Пока запрос шёл, человек мог уйти в другой раздел: чужой ответ не применяем.
       if (mySeq !== viewSeq) return;
       // Список открыли — метку «(+N)» больше не держим: новое уже на экране.
       if (state.data.addedByFeed) delete state.data.addedByFeed[state.view.id];
       return loadData({ poll: false });
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => {
+      if (mySeq !== viewSeq) return;
+      state.virtualLoading = false;
+      render();
+    });
   }
   state.viewOffset = 0;
   state.viewTotal = 0;
@@ -1966,9 +1994,11 @@ function switchView(view) {
   // Свежие статьи могли не дойти до клиента: подтягиваем их перед отрисовкой.
   // В новой ленте может не быть нужного числа статей: догружаем по количеству.
   // Пересобираем раздел наверняка: список мог отстать от сервера (в дереве 5, в ленте 4).
-  render();
-  state.snapshot = null;                 // снимок строим заново из свежих данных
+  // Снимок сбрасываем ДО отрисовки: иначе первый рендер нового раздела строился
+  // по замороженному списку прошлого.
+  state.snapshot = null;
   state.listFrozen = false;
+  render();
   // Засекаем окно измерения: сколько трафика ушло на открытие этой ленты.
   // Новая лента — новый отсчёт: считаем всё, что придёт после этого момента.
   state.traffic.label = viewFeed?.()?.title ?? viewFolder?.()?.name ?? '';
@@ -2601,12 +2631,21 @@ function renderList() {
     }
   }
   const emptyEl = $('#empty-state');
+  state.shownIds = new Set();          // что реально на экране — для «удержанных»
   const all = visibleItems();
 
   if (!state.data.feeds.length) {
     listEl.innerHTML = '';
     emptyEl.hidden = false;
     emptyEl.innerHTML = 'Подписок пока нет.<br>Нажмите «＋ подписка» слева — адрес проверится, и можно выбрать нужные ленты.';
+    return;
+  }
+  if (state.virtualLoading) {
+    // Витрина обновляется на сервере: старый состав показывать не нужно — через
+    // секунду он всё равно заменится, и человек видел «неправильные» статьи.
+    listEl.innerHTML = '';
+    emptyEl.hidden = false;
+    emptyEl.textContent = 'Загружаю витрину…';
     return;
   }
   if (!all.length) {
@@ -2618,6 +2657,7 @@ function renderList() {
   emptyEl.hidden = true;
 
   const items = all.slice(0, state.limit);
+  state.shownIds = new Set(items.map((item) => item.id));
   let html = '';
   let lastGroup = null;
   for (const item of items) {
