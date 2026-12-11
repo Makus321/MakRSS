@@ -12,6 +12,7 @@ import { countUnread } from './lib/state-stats.mjs';
 import { createServer } from 'node:http';
 import { trackTraffic, flushTraffic } from './lib/traffic.mjs';
 import { createServer as createHttpsServer } from 'node:https';
+import { createSecureServer as createH2Server } from 'node:http2';
 import { readFile, mkdir, rename, readdir, cp, rm, stat } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -585,7 +586,12 @@ async function serveAdminFile(res, name) {
 }
 
 const server = createServer(onRequest);
-const httpsServer = HTTPS_ENABLED ? createHttpsServer({ key: readFileSync(TLS_KEY), cert: readFileSync(TLS_CERT) }, onRequest) : null;
+// TLS терминируется здесь (haproxy прокидывает TCP как есть), поэтому HTTP/2
+// включается именно тут: allowHTTP1 оставляет работу старым клиентам, а браузер
+// получает мультиплексирование — без лимита в шесть соединений на домен.
+const httpsServer = HTTPS_ENABLED
+  ? createH2Server({ allowHTTP1: true, key: readFileSync(TLS_KEY), cert: readFileSync(TLS_CERT) }, onRequest)
+  : null;
 
 // Порт занят, нет прав, битый сертификат — раньше это был необработанный
 // 'error' и падение со стеком. Теперь пишем причину и выходим, чтобы systemd
@@ -669,12 +675,15 @@ async function onRequest(req, res) {
     if (route === 'GET /api/events') {
       const watcher = currentUser(req, url);
       if (!watcher) return json(res, 401, { ok: false, error: 'нужен вход', authRequired: true });
-      res.writeHead(200, {
+      // HTTP/2 запрещает заголовок connection: Node бросил бы
+      // ERR_HTTP2_INVALID_CONNECTION_HEADERS и поток событий не открылся бы.
+      const sseHeaders = {
         'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-store',
-        connection: 'keep-alive',
         'x-accel-buffering': 'no',
-      });
+      };
+      if (Number(req.httpVersionMajor) < 2) sseHeaders.connection = 'keep-alive';
+      res.writeHead(200, sseHeaders);
       let initial = 0;
       let initialBusy = false;
       try {
@@ -983,6 +992,8 @@ function isLocalRequest(req) {
 }
 
 function requestIsHttps(req) {
+  // HTTP/2 у нас только по TLS: у h2-запроса socket может не отдавать encrypted.
+  if (Number(req.httpVersionMajor) >= 2) return true;
   if (req.socket?.encrypted) return true;
   // Снаружи X-Forwarded-Proto подделает кто угодно — верим только своему прокси.
   if (!isLocalRequest(req)) return false;
