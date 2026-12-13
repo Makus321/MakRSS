@@ -3148,7 +3148,12 @@ async function ensureBodiesNeeded(force = false) {
   // Если загрузка уже идёт, ждём её, а не выходим сразу: раньше второй вызов
   // (например, из expandItem) возвращался мгновенно, и карточка оставалась
   // с пустым телом — при том что первая загрузка ещё продолжалась.
-  if (state.loadingBodies) return state.bodiesPromise ?? undefined;
+  if (state.loadingBodies) {
+    // Прокрутка добавила карточки, пока шёл предыдущий запрос: без этой пометки
+    // их тексты не запрашивались вообще — висело «загружаю текст…».
+    state.deferredBodies = true;
+    return state.bodiesPromise ?? undefined;
+  }
   if (state.scrolling) { state.deferredBodies = true; return; }
   const items = visibleItems().slice(0, state.limit);
   const need = items.filter((i) => isExpanded(i) && !isBodyLoaded(i.id)).map((i) => i.id);
@@ -3199,7 +3204,9 @@ async function ensureBodiesNeeded(force = false) {
         .slice(0, 3);
       for (const item of missing) {
         if (state.scrolling) break;
-        await fetchFull(item.id, true);
+        // Без await: каждая статья обновит свою карточку сама, а пачка тел
+        // не ждёт самую медленную страницу.
+        fetchFull(item.id, true).catch(() => {});
       }
     }
   } catch (err) {
@@ -3218,6 +3225,12 @@ async function ensureBodiesNeeded(force = false) {
   } finally {
     state.loadingBodies = false;
     state.bodiesPromise = null;
+    // Догруженные прокруткой статьи получают текст этим же проходом, а не
+    // «когда-нибудь потом».
+    if (state.deferredBodies) {
+      state.deferredBodies = false;
+      setTimeout(() => { if (!state.scrolling) ensureBodiesNeeded(); }, 40);
+    }
   }
   })();
   return state.bodiesPromise;
