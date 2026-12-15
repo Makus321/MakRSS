@@ -539,7 +539,16 @@ journalctl -u rss-reader -f              # логи
 
 Переменные окружения: `PORT`, `HOST`, `DATA_DIR`, `REFRESH_MINUTES`, `ADMIN_USER`, `ADMIN_PASS`,
 `HTTPS_PORT`, `HTTPS_PUBLIC_PORT`, `TLS_CERT`, `TLS_KEY`, `ACME_DIR`,
-`FETCH_FULL=0`, `MAX_UNREAD_PER_FEED`, `KEEP_READ_DAYS`, `FULLTEXT_DELAY_MS`.
+`FETCH_FULL=0`, `MAX_UNREAD_PER_FEED`, `KEEP_READ_DAYS`, `FULLTEXT_DELAY_MS`,
+`OPEN_FEEDS_MB` (бюджет кэша разобранных тел в памяти на пользователя, по умолчанию 24 МБ JSON),
+`OPEN_FEEDS_BIG_MB` (порог «большой ленты»: разобрали, ответили и отпустили; по умолчанию 12),
+`OPEN_FEEDS_BIG_LINGER_MS` (сколько держать большую ленту после последнего обращения, по умолчанию 15000).
+
+Тела статей из `content/<лента>.json` кэшируются в памяти после разбора: JSON в 33 МБ занимает ~135 МБ кучи
+(строки в UTF-16), поэтому кэш ограничен бюджетом по размеру JSON, а не числом лент. Большая лента
+(файл больше `OPEN_FEEDS_BIG_MB`) после ответа отпускается через `OPEN_FEEDS_BIG_LINGER_MS` после последнего
+обращения — следующая прокрутка снова разберёт файл (0.5–0.9 с на файлах 20–50 МБ).
+Сама служба: `MemoryMax=1536M` и `NODE_OPTIONS=--max-old-space-size=1024` в `deploy/rss-reader.service`.
 
 ## Что нового: свежие изменения
 
