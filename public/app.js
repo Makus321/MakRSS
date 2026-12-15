@@ -2089,13 +2089,15 @@ function articleHtml(item) {
   // Заглушка вместо картинки целиком клиентская: цветной квадрат с первой буквой
   // названия ленты. Раньше сюда шёл /api/favicon — маленький прозрачный значок,
   // который в светлой теме почти не виден, а без интернета не грузится вовсе.
-  const thumbSeed = item.feedId || item.feedTitle || item.id || '';
+  const thumbSeed = item.feedId || item.feedTitle || item.id || '?';
   const thumbTitle = feedById(item.feedId)?.title || item.feedTitle || '';
-  const placeholder = thumbsOn && thumbSeed
+  // Заглушка строится всегда (если картинки в ленте вообще показываем): её
+  // нельзя потерять из-за пустого feedId — иначе карточка оставалась без колонки.
+  const placeholder = thumbsOn
     ? `data:image/svg+xml,${encodeURIComponent(letterSvg(thumbSeed, thumbTitle))}`
     : '';
   // Буква видна всегда, ничего с сервера для неё не нужно — работает и без сети.
-  const showThumb = mode === 'compact-thumb' && Boolean(thumbSource || placeholder);
+  const showThumb = thumbsOn && mode === 'compact-thumb';
   // Фоном всегда лежит заглушка-буква: пока миниатюра не пришла (или не удалась),
   // видно цветной квадрат с буквой, а не пустую плашку. После загрузки кадра
   // обработчик load снимает фон, чтобы буква не просвечивала сквозь PNG.
