@@ -15,6 +15,9 @@ Group=__APP_USER__
 WorkingDirectory=__APP_DIR__
 EnvironmentFile=-/etc/rss-reader.env
 Environment=NODE_ENV=production
+# Куча V8 по умолчанию ~500 МБ (берётся от MemoryMax) — 15.12 процесс упал по OOM.
+# Даём явный запас: 1 ГБ кучи при лимите службы 1.5 ГБ.
+Environment=NODE_OPTIONS=--max-old-space-size=1024
 ExecStart=__NODE__ __APP_DIR__/server.mjs
 Restart=always
 RestartSec=5
@@ -46,7 +49,7 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 # Файлы, создаваемые службой, не должны быть доступны на запись посторонним.
 UMask=0027
 ReadWritePaths=__DATA_DIR__
-MemoryMax=1G
+MemoryMax=1536M
 
 [Install]
 WantedBy=multi-user.target
