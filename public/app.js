@@ -523,32 +523,9 @@ const rememberData = (data) => {
   // Отметки о прочтении, сделанные без сети, важнее того, что пришло с сервера.
   // Пока открыта витрина, серверная ротация не должна менять список на экране:
   // ушедшие статьи запоминаем и показываем дальше, новые придут по «Показать».
-  const virtualView = virtualFeedView();
-  if (virtualView && Array.isArray(data.items)) {
-    const freshIds = new Set(data.items.filter((item) => item.feedId === state.view.id).map((item) => item.id));
-    // Сравниваем со списком, который человек реально видел (state.shownIds), а не
-    // со старым снимком данных. Раньше сюда попадали статьи из прошлого ответа,
-    // которых на экране не было: в витрине набиралось 10 свежих + до 10
-    // «удержанных», и они не открывались — сервер их уже удалил.
-    const onScreen = state.shownIds instanceof Set ? [...state.shownIds] : [];
-    const room = Math.max(0, onScreen.length - freshIds.size);
-    const candidates = [];
-    if (room > 0) {
-      for (const id of onScreen) {
-        if (freshIds.has(id)) continue;
-        const item = (state.data.items ?? []).find((i) => i.id === id) ?? heldItems.get(id);
-        if (!item || item.feedId !== state.view.id) continue;
-        candidates.push(item);
-      }
-      candidates.sort((a, b) => (Date.parse(b.date ?? 0) || 0) - (Date.parse(a.date ?? 0) || 0));
-      for (const item of candidates.slice(0, room)) heldItems.set(item.id, item);
-    }
-    for (const id of [...heldItems.keys()]) {
-      if (freshIds.has(id) || !onScreen.includes(id)) heldItems.delete(id);
-    }
-    // Больше, чем было на экране, не удерживаем ни при каких условиях.
-    while (heldItems.size > room) heldItems.delete(heldItems.keys().next().value);
-  }
+  // Витрина — живой список с сайта: держать ушедшие карточки не нужно, состав
+  // всегда равен тому, что прислал сервер (10 статей, как на Хабре).
+  if (virtualFeedView()) heldItems.clear();
   applyPendingReads(data.items);
   state.data = data;
 
@@ -880,19 +857,8 @@ function itemsOfView() {
     if (q && !searchHaystack(item).includes(q)) return false;
     return true;
   });
-  // В «Избранном» порядок — по времени добавления в избранное, а не по дате поста.
-  // Витрина: догружаем статьи, которые сервер уже заменил, но человек их видел.
-  if (state.view.type === 'feed' && heldItems.size && feedById(state.view.id)?.virtual) {
-    const shown = new Set(list.map((item) => item.id));
-    for (const [id, item] of heldItems) {
-      if (shown.has(id) || item.feedId !== state.view.id) continue;
-      // held: true — сервер уже убрал статью из витрины, и текста для неё нет.
-      // Показываем карточку (чтобы список не прыгал), но помечаем: раскрыть её
-      // нельзя, и «Загрузка текста…» не должно висеть вечно.
-      list.push({ ...item, held: true });
-    }
-    list.sort((a, b) => (Date.parse(b.date ?? 0) || 0) - (Date.parse(a.date ?? 0) || 0));
-  }
+  // Витрина «Читают сейчас» — ровно те статьи, что сейчас на сайте: ни
+  // «удержанных», ни прочитанных копий в её составе быть не должно.
   if (state.view.type === 'starred') {
     return list.sort((a, b) => (Number(b.starredAt) || 0) - (Number(a.starredAt) || 0));
   }
@@ -906,9 +872,27 @@ function itemsOfView() {
  * новые» и появляются при переходе в другую ленту. Так новые статьи не сдвигают
  * текст под курсором и не помечаются прочитанными, пока их никто не видел.
  */
+/** Порядок статей в ленте: по дате, «старые сверху» — по настройке. */
+function sortViewItems(items) {
+  const direction = ascendingOrder() ? 1 : -1;
+  return items.sort((a, b) => {
+    const left = a.date ?? '';
+    const right = b.date ?? '';
+    if (!left && !right) return 0;
+    if (!left) return 1;               // статьи без даты — всегда в конце
+    if (!right) return -1;
+    return direction * left.localeCompare(right);
+  });
+}
+
 function visibleItems() {
   const key = viewKey();
   const onlyUnread = unreadModeFor();
+  // Витрина «Читают сейчас» — всегда ровно то, что сейчас в данных с сервера
+  // (десять статей). Ни замороженный снимок, ни прочитанные копии, ни
+  // «удержанные» карточки на её состав не влияют: отметки о прочтении — это
+  // только пометки, а не фильтр.
+  if (virtualFeedView()) return sortViewItems(itemsOfView());
   // Снимка может не быть вовсе (его сбрасывают при догрузке и при смене раздела),
   // поэтому проверяем null раньше флага «заморожено», иначе падало на .ids.
   // Пустой снимок пересобираем всегда: он мог быть построен до прихода данных
@@ -3560,8 +3544,11 @@ async function markRead(ids, read, { silent = false } = {}) {
   for (const id of ids) syncReadButton(id, read);   // метка на кнопке — сразу
   updateFooterStats();
   for (const id of ids) pendingReads.set(id, read);
+  // В витрине отметка о прочтении не должна оставлять карточку на экране:
+  // состав витрины задаёт сервер, а не мы.
+  const keepVisible = !virtualFeedView();
   for (const id of ids) {
-    if (read) {
+    if (read && keepVisible) {
       keepReadVisible.add(id);
       const copy = items.find((i) => i.id === id);
       if (copy) keepReadItems.set(id, { ...copy });

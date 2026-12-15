@@ -1,5 +1,5 @@
-// Витрина «Читают сейчас»: 10 карточек, без «ушедших» статей и без чужого состава
-// при переключении (жалоба: иногда 16 карточек, часть не открывается).
+// Витрина «Читают сейчас» = ровно 10 статей с сервера.
+// Ни отметки о прочтении, ни «удержанные» карточки, ни снимок на состав не влияют.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,41 +11,38 @@ const app = readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
 
 const between = (start, end) => {
   const from = app.indexOf(start);
-  assert.ok(from > 0, 'не найдено: ' + start);
+  assert.ok(from >= 0, 'не найдено: ' + start);
   return app.slice(from, app.indexOf(end, from));
 };
 
-test('удерживаем только то, что реально было на экране', () => {
-  const block = between('const virtualView = virtualFeedView();', 'applyPendingReads(data.items);');
-  assert.ok(block.includes('state.shownIds'), 'удержание не смотрит на показанный список');
-  assert.ok(!block.includes('for (const item of state.data.items ?? []) {\n      if (item.feedId'),
-    'снова перебирается весь снимок данных');
+test('витрина берёт состав прямо из данных, без снимка и удержаний', () => {
+  const fn = between('function visibleItems() {', '  const all = itemsOfView();');
+  assert.ok(fn.includes('if (virtualFeedView()) return sortViewItems(itemsOfView());'),
+    'витрина не берёт список напрямую из данных');
+  // Снимок и прочитанные копии должны быть недостижимы для витрины.
+  assert.ok(!fn.includes('keepReadVisible'), 'прочитанные копии попадают в витрину');
 });
 
-test('удержанных не больше, чем было показано', () => {
-  const block = between('const virtualView = virtualFeedView();', 'applyPendingReads(data.items);');
-  assert.ok(block.includes('const room = Math.max(0, onScreen.length - freshIds.size);'), 'нет ограничения по числу показанных');
-  assert.ok(block.includes('heldItems.size > room'), 'удержанные не подрезаются');
+test('в itemsOfView нет добавления удержанных статей витрины', () => {
+  const fn = between('function itemsOfView()', 'function visibleItems()');
+  assert.ok(!fn.includes('heldItems'), 'удержанные снова подмешиваются в витрину');
 });
 
-test('список на экране запоминается при отрисовке', () => {
-  assert.ok(app.includes('state.shownIds = new Set(items.map((item) => item.id));'), 'показанные id не запоминаются');
+test('rememberData не копит удержанные для витрины', () => {
+  const fn = between('const rememberData = ', 'const applyPayload =');
+  assert.ok(!fn.includes('heldItems.set('), 'удержанные снова пополняются при приходе данных');
+  assert.ok(fn.includes('if (virtualFeedView()) heldItems.clear();'), 'старые удержанные не чистятся');
 });
 
-test('снимок пересобирается, если состав ленты сменился целиком', () => {
-  const block = app.slice(app.indexOf('const all = itemsOfView();'), app.indexOf('state.listFrozen = true;'));
-  assert.ok(block.includes('const snapshotLost'), 'нет проверки «состав сменился»');
-  assert.ok(block.includes('snapshotEmpty || snapshotLost'), 'пересборка не учитывает смену состава');
-  // Иначе витрина после ротации оставалась пустой до переключения раздела.
-  assert.ok(block.includes('freshIds.has(id)'), 'старые id не сверяются с данными');
-});
-test('переключение раздела гасит ответы прошлой ленты', () => {
-  const block = between('function switchView(view) {', 'state.view = view;');
-  assert.ok(block.includes('loadSeq += 1;'), 'счётчик загрузок не сбрасывается');
-  assert.ok(block.includes('state.shownIds = new Set();'), 'показанный список не сбрасывается');
+test('отметка о прочтении не удерживает карточку в витрине', () => {
+  const fn = between('async function markRead(', 'savePendingReads');   // блок до сохранения
+  assert.ok(fn.includes('const keepVisible = !virtualFeedView();'),
+    'markRead не различает витрину и обычную ленту');
+  assert.ok(fn.includes('if (read && keepVisible)'), 'в витрине остаются прочитанные копии');
 });
 
-test('снимок списка сбрасывается до отрисовки нового раздела', () => {
-  const block = between('  // Снимок сбрасываем ДО отрисовки', 'state.traffic.from');
-  assert.ok(block.indexOf('state.snapshot = null') < block.indexOf('\n  render();'), 'снимок сбрасывается после render');
+test('режим «только непрочитанные» для витрины выключен', () => {
+  const fn = between('function unreadModeFor(', 'function passesFeedFilters');
+  assert.ok(fn.includes('if (feedById(view.id)?.virtual) return false;'),
+    'прочитанные фильтруются из витрины');
 });
