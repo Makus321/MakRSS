@@ -5332,6 +5332,16 @@ async function shareLightboxImage() {
       console.info('[share]', trace.join(' · '));
       toast(trace.join(' · '), false, 'top', 15000);
     }
+    // Диагностика с телефона: строку шага пишем в журнал сервера — там видно
+    // сборку, файл (имя, тип, размер), canShare и ответ листа. Без этого при
+    // сбое на Android остаётся только догадываться.
+    try {
+      const text = `build=${BUILD} src=${String(data.src || '').split('?')[0]} · ${trace.join(' · ')}`.slice(0, 480);
+      fetch('/api/client-log', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text }), keepalive: true,
+      }).catch(() => {});
+    } catch { /* диагностика не должна ломать отправку */ }
   }
 }
 

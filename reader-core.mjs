@@ -3393,6 +3393,16 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true, bodies });
   }
 
+  // Диагностика с клиента (например, шаги кнопки «Поделиться» в просмотре
+  // картинки): на телефоне консоль не открыть, поэтому строка идёт в журнал
+  // службы — при следующем сбое видно сборку, файл и ответ системного листа.
+  if (route === 'POST /api/client-log') {
+    const body = await readJson(req).catch(() => ({}));
+    const text = String(body?.text ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, 500);
+    if (text) log(`клиент: ${text}`);
+    return json(res, 200, { ok: true });
+  }
+
   // Комментарии к статье (Хабр — через его JSON-API; для остальных сайтов не поддерживается).
   if (route === 'GET /api/comments') {
     const id = url.searchParams.get('id') ?? '';

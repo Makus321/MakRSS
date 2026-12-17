@@ -89,3 +89,12 @@ test('кнопка не остаётся выключенной после пе�
   assert.ok(share.includes('20_000'), 'нет страховки по таймауту');
   assert.ok(share.includes("document.addEventListener('visibilitychange', unlock"), 'нет разблокировки при возврате в приложение');
 });
+
+test('шаги «Поделиться» уходят в журнал сервера — диагностика с телефона', () => {
+  assert.ok(share.includes("fetch('/api/client-log'"), 'клиент не отправляет шаги на сервер');
+  assert.ok(share.includes('build=${BUILD}'), 'в строке нет номера сборки');
+  assert.ok(share.includes('trace.join('), 'шаги не попадают в строку');
+  const core = readFileSync(path.join(ROOT, 'reader-core.mjs'), 'utf8');
+  assert.ok(core.includes("route === 'POST /api/client-log'"), 'нет маршрута /api/client-log');
+  assert.ok(core.includes('log(`клиент: ${text}`)'), 'строка не пишется в журнал');
+});
