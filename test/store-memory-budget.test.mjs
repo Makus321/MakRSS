@@ -2,6 +2,7 @@
 // больших лент после паузы. Замер 15.12.2026: файл 33 МБ -> ~135 МБ heap.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -149,4 +150,75 @@ test('умолчания: бюджет 24 МБ JSON и порог большой
     await store.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('большая лента не вытесняется загрузкой маленьких (нет качелей 22.12)', async () => {
+  const { dir, store } = await makeStore();
+  try {
+    store.maxOpenFeeds = 100;
+    store.cacheBudgetChars = 500;
+    store.bigFeedChars = 400;
+    store.bigFeedLingerMs = 60000;
+    await writeFeed(dir, 'big', 1500);
+    await writeFeed(dir, 's1', 100);
+    await writeFeed(dir, 's2', 100);
+
+    await store.body('big', 'big-item');
+    assert.ok(store.openFeeds.has('big'));
+    // Каждая загрузка маленькой ленты раньше выкидывала большую (с записью 55 МБ).
+    await store.body('s1', 's1-item');
+    await store.body('s2', 's2-item');
+    assert.ok(store.openFeeds.has('big'), 'большая лента должна остаться в кэше');
+    assert.ok(store.openFeeds.has('s1') && store.openFeeds.has('s2'), 'маленькие ленты помещаются в свой бюджет');
+  } finally {
+    await store.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('маленькие ленты рядом с большой по-прежнему вытесняются по бюджету', async () => {
+  const { dir, store } = await makeStore();
+  try {
+    store.maxOpenFeeds = 100;
+    store.cacheBudgetChars = 500;
+    store.bigFeedChars = 400;
+    store.bigFeedLingerMs = 60000;
+    await writeFeed(dir, 'big', 1500);
+    await writeFeed(dir, 's1', 300);
+    await writeFeed(dir, 's2', 300);
+
+    await store.body('big', 'big-item');
+    await store.body('s1', 's1-item');
+    assert.ok(store.openFeeds.has('s1'));
+    await store.body('s2', 's2-item');
+    assert.ok(store.openFeeds.has('s2'));
+    assert.ok(!store.openFeeds.has('s1'), 'старая маленькая лента вытеснена бюджетом');
+    assert.ok(store.openFeeds.has('big'), 'большая лента не тронута');
+  } finally {
+    await store.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('параллельные flushFeed не накладываются: лента сохраняется, файл цел', async () => {
+  const { dir, store } = await makeStore();
+  try {
+    await writeFeed(dir, 'f', 20);
+    await store.body('f', 'f-item');
+    await store.setBody('f', 'f-item', { fullHtml: '<p>Новый текст</p>' });
+    await Promise.all([store.flushFeed('f'), store.flushFeed('f'), store.flushFeed('f')]);
+    const saved = JSON.parse(await readFile(path.join(dir, 'content', 'f.json'), 'utf8'));
+    assert.equal(saved['f-item'].fullHtml, '<p>Новый текст</p>');
+    assert.equal(store.dirtyFeeds.has('f'), false, 'после flush лента не грязная');
+  } finally {
+    await store.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('записи ленты сериализованы (защита от самоподдерживающегося цикла сохранений)', () => {
+  const src = readFileSync(new URL('../lib/store.mjs', import.meta.url), 'utf8');
+  assert.ok(src.includes('this.feedSaves = new Map()'), 'нет очереди записей по ленте');
+  assert.ok(src.includes('while (this.feedSaves.has(feedId))'), 'нет ожидания чужой записи');
+  assert.ok(src.includes('async #saveFeedNow(feedId, drop = false)'), 'тело записи не вынесено');
 });
