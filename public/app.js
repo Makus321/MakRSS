@@ -112,7 +112,7 @@ function askPrompt(title, text, initial = '') {
 }
 
 import { splitSrcset } from './srcset.js';
-import { esc, shortNumber, plural, safeHttpUrl, isNetworkError, letterSvg, imageFileName } from './format.js';
+import { esc, shortNumber, plural, safeHttpUrl, isNetworkError, letterSvg, imageFileName, habrArticleNumber } from './format.js';
 import { mergeSettings } from './settings-merge.js';
 
 const PREF_KEY = 'rss.prefs';
@@ -6501,7 +6501,7 @@ function sanitize(html, baseUrl, { slot = true } = {}) {
   // class из разметки статьи вычищается, поэтому бокс плеера помечаем сами:
   // иначе данные для плеера есть, а вёрстка .embed-box не применяется.
   for (const box of root.querySelectorAll('[data-rss-embed]')) box.classList.add('embed-box');
-  trimPromoTail(root);
+  trimPromoTail(root, baseUrl);
   return root.innerHTML;
 }
 
@@ -6592,8 +6592,9 @@ function loadSlotImage(slot, force = false) {
     button.textContent = 'Не загрузилась — повторить';
   };
 }
-function trimPromoTail(root) {
+function trimPromoTail(root, baseUrl = '') {
   const nodes = [...root.children];
+  const self = habrArticleNumber(baseUrl);
   const from = Math.max(0, nodes.length - 12);
   // Идём от начала хвоста вниз: нужен САМЫЙ РАННИЙ заголовок-анонс, иначе
   // вырежется только последняя ссылка, а список останется.
@@ -6606,7 +6607,11 @@ function trimPromoTail(root) {
     const linkText = links[0].textContent.replace(/\s+/g, ' ').trim();
     if (!text || text !== linkText) continue;              // заголовок целиком из ссылки
     const href = links[0].getAttribute('href') ?? '';
-    if (!/\/articles\/\d+/.test(href)) continue;            // ссылка на другую статью
+    if (!/\/articles\/\d+/.test(href)) continue;            // ссылка на статью
+    // Свой заголовок — не анонс. У коротких статей (≤ 12 блоков) обход начинался
+    // с него и вырезал всё тело: санитайзер возвращал пустоту, и оставался голый
+    // текст с миниатюрой карточки вместо статьи (23.12, «ФАС… Билайн»).
+    if (self && habrArticleNumber(href) === self) continue;
     for (let j = nodes.length - 1; j >= i; j -= 1) nodes[j].remove();
     break;
   }

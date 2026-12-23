@@ -104,3 +104,12 @@ export function imageFileName(title, type = '', url = '') {
     .slice(0, 60) || 'image';
   return `${base}.${ext}`;
 }
+
+/**
+ * Номер статьи Хабра из ссылки: https://habr.com/ru/articles/1124278/ или
+ * https://habr.com/ru/companies/x/articles/1124278/?utm=…
+ * Нужен, чтобы не вырезать собственный заголовок статьи как «анонс».
+ */
+export function habrArticleNumber(url) {
+  return /\/articles\/(\d+)/.exec(String(url ?? ''))?.[1] ?? '';
+}
