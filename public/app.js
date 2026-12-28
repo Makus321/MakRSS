@@ -1688,7 +1688,20 @@ const autoMoreComments = new Set();
 // иначе «+5» в карточке есть, а «перейти к новым» не появляется — в памяти
 // лежит старый список без этих комментариев.
 const commentsStaleChecked = new Set();
+
+/**
+ * Читают ли сейчас комментарии: у раскрытой статьи показан загруженный блок
+ * комментариев. Пока это так, фоновые обновления не перечитывают комментарии
+ * (новые вставятся выше и сдвинут текст под глазами) и не пересобирают список.
+ */
+function commentsOpen() {
+  for (const id of state.expandedItems) if (state.comments.get(id)?.ok) return true;
+  for (const id of state.commentsOnly) if (state.comments.get(id)?.ok) return true;
+  return false;
+}
+
 function refreshStaleComments() {
+  if (commentsOpen()) return;   // читают комментарии — обновим после сворачивания
   for (const [id, loaded] of state.comments) {
     if (!loaded?.ok || loaded.loading) continue;
     const item = state.data.items.find((i) => i.id === id);
@@ -2191,7 +2204,7 @@ function cardInFocus() {
   return false;
 }
 
-const backgroundBlocked = () => state.listFrozen && listSelectionActive();
+const backgroundBlocked = () => (state.listFrozen && listSelectionActive()) || commentsOpen();
 
 function listSelectionActive() {
   const sel = window.getSelection?.();
@@ -2208,7 +2221,7 @@ document.addEventListener('selectionchange', () => {
   if (!state.deferredRender || listSelectionActive()) return;
   clearTimeout(selectionFlushTimer);
   selectionFlushTimer = setTimeout(() => {
-    if (!state.deferredRender || listSelectionActive() || pointerDown || state.scrolling) return;
+    if (!state.deferredRender || listSelectionActive() || pointerDown || state.scrolling || commentsOpen()) return;
     state.deferredRender = false;
     renderList();
   }, 150);
@@ -2426,7 +2439,9 @@ function beginScrollWork() {
 /** Выполняет то, что отложили на время прокрутки. */
 function flushScrollWork() {
   if (state.scrolling) return;
-  if (state.deferredRender) { state.deferredRender = false; renderList(); }
+  // Пока читают комментарии, отложенную перерисовку не делаем — ждём,
+  // пока комментарии свернут (тогда collapseItem вызовет renderList).
+  if (state.deferredRender && !commentsOpen()) { state.deferredRender = false; renderList(); }
   if (state.deferredBodies) { state.deferredBodies = false; ensureBodiesNeeded(); }
   if (state.deferredPoll) { state.deferredPoll = false; loadData({ poll: true }); }
 }
@@ -3118,6 +3133,9 @@ function videoPlaying() {
 
 /** Отложенная перерисовка: сделаем её, когда видео остановится. */
 function renderListSoon() {
+  // Пока читают комментарии, список не пересобираем: отложим до сворачивания
+  // (collapseItem сам вызовет renderList).
+  if (commentsOpen()) { state.deferredRender = true; return; }
   if (videoPlaying()) { state.renderAfterVideo = true; return; }
   renderList();
 }
@@ -3318,6 +3336,8 @@ function collapseItem(id) {
   state.collapsedItems.add(id);
   // Свернул — значит закончил: в фильтре непрочитанных статья больше не удерживается.
   if (state.selectedId === id) state.selectedId = null;
+  // То, что откладывали на время чтения комментариев, применит эта же перерисовка.
+  state.deferredRender = false;
   renderList();
 }
 
@@ -5500,6 +5520,8 @@ async function verifyItemsOnce() {
   // Без ревизии сверять нечего: иначе `undefined === undefined` глушит проверку навсегда.
   if (!state.revision) return;
   if (state.verifiedRevision === state.revision) return;
+  // Пока читают комментарии, список не пересобираем; проверим после сворачивания.
+  if (commentsOpen()) return;
   state.verifiedRevision = state.revision;
   const ids = (state.data.items ?? []).map((i) => i.id).slice(0, 3000);
   if (!ids.length) return;
@@ -5655,7 +5677,7 @@ async function loadData({ poll = false } = {}) {
       const freshCount = await pullNewItems();
       // Плашку «Новых статей» рисует renderNewRow ниже; сам список не пересобираем,
       // пока лента заморожена — иначе он прыгал под курсором.
-      if (freshCount && !(state.listFrozen && state.snapshot)) renderList();
+      if (freshCount && !(state.listFrozen && state.snapshot) && !commentsOpen()) renderList();
       // Дерево показывает серверное число непрочитанных. Если в данных раздела
       // меньше статей — догружаем недостающие, иначе шапка и дерево расходятся.
       const expected = state.view.type === 'feed' ? Number(viewFeed()?.unread ?? 0) : 0;
@@ -5706,7 +5728,7 @@ async function loadData({ poll = false } = {}) {
     }
     if (!rememberData(payload)) return;         // ответ без данных не применяем
     verifyItemsOnce();                       // убрать карточки, которых на сервере уже нет
-    if (state.listFrozen && state.snapshot) {
+    if ((state.listFrozen && state.snapshot) || commentsOpen()) {
       // Лента заморожена: человек читает или листает, состав не менялся.
       // Пересобирать список нельзя — раньше он перерисовывался прямо под курсором
       // при каждом обновлении с сервера (отметки, счётчики, новые статьи).
