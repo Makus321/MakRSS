@@ -2714,7 +2714,8 @@ function renderList() {
     if (!(img instanceof HTMLImageElement) || !img.hasAttribute('data-thumb')) return;
     const fallback = img.dataset.fallback;
     if (fallback) {
-      delete img.dataset.fallback;
+      // data-fallback не снимаем: если картинка снова не загрузится (повторный
+      // 404/обрыв), этот же обработчик опять поставит букву-заглушку.
       img.src = fallback;
       return;
     }
@@ -5831,8 +5832,11 @@ function startEvents() {
     // загрузку делает fallbackThumbs(). Раньше обработчик удалял картинку раньше
     // него (capture-фаза), и заглушка не появлялась вовсе.
     if (img.dataset.thumb) {
-      if (img.dataset.fallback) return;
-      img.remove();
+      // Превью карточки НЕ удаляем никогда: без картинки должна оставаться
+      // буква-заглушка. Раньше после подстановки буквы data-fallback снимался,
+      // и следующая же ошибка этой картинки (например, повторный 404 /api/thumb)
+      // приводила сюда: img.remove() — колонка превью исчезала, а has-thumb
+      // оставался. Заглушку и повторные попытки ведут обработчики renderList.
       return;
     }
     if (img.closest('#tree')) {

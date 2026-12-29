@@ -18,9 +18,14 @@ const core = read('reader-core.mjs');
 test('P1.31: обработчик ошибок не удаляет превью, у которого есть заглушка', () => {
   // capture-обработчик срабатывает раньше fallbackThumbs() и вырезал <img> из DOM,
   // поэтому иконка ленты не подставлялась, а повторная загрузка не запускалась.
-  const handler = /if \(img\.dataset\.thumb\) \{[\s\S]{0,200}?\}/.exec(app)?.[0] ?? '';
-  assert.match(handler, /dataset\.fallback/);
-  assert.match(handler, /return/);
+  // 29.12: обработчик больше не трогает превью вообще (заглушку ставит renderList;
+  // раньше после подстановки буквы data-fallback снимался, и повторная ошибка
+  // доходила сюда — img.remove() — буква-заглушка исчезала).
+  const handler = /if \(img\.dataset\.thumb\) \{[\s\S]{0,900}?\n    \}/.exec(app)?.[0] ?? '';
+  assert.ok(handler, 'не найден обработчик data-thumb');
+  const code = handler.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
+  assert.ok(!code.includes('img.remove()'), 'обработчик снова удаляет превью');
+  assert.match(code, /return/);
 });
 
 test('P1.32: фоновые обновления карточек разрешены, кроме читаемой карточки', () => {
